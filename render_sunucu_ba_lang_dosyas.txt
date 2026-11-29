@@ -1,0 +1,1183 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var port = Environment.GetEnvironmentVariable("PORT");
+if (string.IsNullOrWhiteSpace(port))
+{
+    port = "8080";
+}
+
+builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+builder.Services.AddSignalR();
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+    {
+        policy.AllowAnyHeader()
+              .AllowAnyMethod()
+              .SetIsOriginAllowed(_ => true)
+              .AllowCredentials();
+    });
+});
+
+var app = builder.Build();
+
+var wwwrootPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+if (!Directory.Exists(wwwrootPath))
+{
+    Directory.CreateDirectory(wwwrootPath);
+}
+
+app.UseCors();
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "zenoris-server" }));
+app.MapHub<ChatHub>("/chathub");
+
+app.Run();
+
+public sealed class ChatMessageItem
+{
+    public string channel { get; set; } = "genel";
+    public string senderName { get; set; } = "";
+    public string message { get; set; } = "";
+    public string timeText { get; set; } = "";
+}
+
+public sealed class RoleDefinitionRecord
+{
+    public string name { get; set; } = "Uye";
+    public bool writeAllChannels { get; set; }
+    public List<string> allowedWriteChannels { get; set; } = new();
+    public bool canVoice { get; set; }
+    public bool isDefaultMemberRole { get; set; }
+}
+
+public sealed class UserAccountRecord
+{
+    public string username { get; set; } = "";
+    public string email { get; set; } = "";
+    public string passwordHash { get; set; } = "";
+    public string passwordSalt { get; set; } = "";
+    public string securityQuestion { get; set; } = "";
+    public string securityAnswerHash { get; set; } = "";
+    public string inviteCodeUsed { get; set; } = "";
+    public string roleName { get; set; } = "Uye";
+    public bool isAdmin { get; set; }
+    public bool isBanned { get; set; }
+    public string banReason { get; set; } = "";
+    public bool muteChat { get; set; }
+    public bool muteVoice { get; set; }
+    public string restrictionNote { get; set; } = "";
+    public string registerIp { get; set; } = "";
+    public string lastIp { get; set; } = "";
+    public string createdAt { get; set; } = "";
+    public string lastLoginAt { get; set; } = "";
+}
+
+public sealed class InviteCodeRecord
+{
+    public string code { get; set; } = "";
+    public string createdBy { get; set; } = "";
+    public int maxUses { get; set; } = 10;
+    public int usedCount { get; set; }
+    public string createdAt { get; set; } = "";
+    public bool isActive { get; set; } = true;
+}
+
+public sealed class FriendRequestItem
+{
+    public string requestId { get; set; } = "";
+    public string fromUser { get; set; } = "";
+    public string toUser { get; set; } = "";
+}
+
+public sealed class ChatHub : Hub
+{
+    private const int MaxHistoryPerChannel = 100;
+
+    private static readonly string HistoryFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-history.json");
+    private static readonly string UsersFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-users.json");
+    private static readonly string InvitesFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-invites.json");
+    private static readonly string ChannelsFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-channels.json");
+    private static readonly string RolesFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-roles.json");
+
+    private static readonly ConcurrentDictionary<string, string> ConnectedUsers = new();
+    private static readonly ConcurrentDictionary<string, string> AuthenticatedConnections = new();
+    private static readonly ConcurrentDictionary<string, string> ConnectionIps = new();
+    private static readonly ConcurrentDictionary<string, bool> AfkConnections = new();
+    private static readonly ConcurrentDictionary<string, bool> SpeakingConnections = new();
+    private static readonly ConcurrentDictionary<string, string> VoiceUsers = new();
+    private static readonly ConcurrentDictionary<string, List<ChatMessageItem>> ChannelHistories = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, FriendRequestItem> PendingRequests = new();
+    private static readonly ConcurrentDictionary<string, UserAccountRecord> UserAccounts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, InviteCodeRecord> InviteCodes = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, RoleDefinitionRecord> RoleDefinitions = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, string> BannedIps = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly object HistoryLock = new();
+    private static readonly object AccountsLock = new();
+    private static readonly object InvitesLock = new();
+    private static readonly object RolesLock = new();
+
+    static ChatHub()
+    {
+        ChannelHistories["genel"] = new List<ChatMessageItem>
+        {
+            new()
+            {
+                channel = "genel",
+                senderName = "Zenoris",
+                message = "Zenoris bulut sunucusuna bağlandı.",
+                timeText = ""
+            }
+        };
+        ChannelHistories["sohbet-odası"] = new List<ChatMessageItem>();
+
+        LoadRolesFromDisk();
+        LoadChannelsFromDisk();
+        LoadHistoryFromDisk();
+        LoadAccountsFromDisk();
+        LoadInvitesFromDisk();
+    }
+
+    private static string GenerateSalt()
+    {
+        var bytes = RandomNumberGenerator.GetBytes(16);
+        return Convert.ToBase64String(bytes);
+    }
+
+    private static string HashWithSalt(string plainText, string salt)
+    {
+        var combined = Encoding.UTF8.GetBytes($"{salt}:{plainText}");
+        var hash = SHA256.HashData(combined);
+        return Convert.ToBase64String(hash);
+    }
+
+    private static string NormalizeAnswer(string? ans) => (ans ?? "").Trim().ToLowerInvariant();
+
+    private static string NormalizeChannelSlug(string? rawName)
+    {
+        var s = (rawName ?? "").Trim().ToLowerInvariant();
+        while (s.Contains("  "))
+        {
+            s = s.Replace("  ", " ");
+        }
+        return s.Replace(" ", "-");
+    }
+
+    private static bool IsProtectedChannel(string channelName) =>
+        string.Equals(channelName, "genel", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(channelName, "sohbet-odası", StringComparison.OrdinalIgnoreCase);
+
+    private static string[] GetOrderedChannelNames()
+    {
+        lock (HistoryLock)
+        {
+            var order = new List<string> { "genel", "sohbet-odası" };
+            foreach (var key in ChannelHistories.Keys)
+            {
+                if (!order.Contains(key, StringComparer.OrdinalIgnoreCase))
+                {
+                    order.Add(key);
+                }
+            }
+            return order.ToArray();
+        }
+    }
+
+    private static void LoadRolesFromDisk()
+    {
+        lock (RolesLock)
+        {
+            try
+            {
+                if (File.Exists(RolesFilePath))
+                {
+                    var raw = File.ReadAllText(RolesFilePath);
+                    var list = JsonSerializer.Deserialize<List<RoleDefinitionRecord>>(raw);
+                    if (list is not null)
+                    {
+                        foreach (var r in list)
+                        {
+                            if (!string.IsNullOrWhiteSpace(r.name))
+                            {
+                                r.allowedWriteChannels ??= new List<string>();
+                                RoleDefinitions[r.name.Trim()] = r;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            RoleDefinitions.TryAdd("Admin", new RoleDefinitionRecord
+            {
+                name = "Admin",
+                writeAllChannels = true,
+                allowedWriteChannels = new List<string>(),
+                canVoice = true,
+                isDefaultMemberRole = false
+            });
+
+            RoleDefinitions.TryAdd("Uye", new RoleDefinitionRecord
+            {
+                name = "Uye",
+                writeAllChannels = false,
+                allowedWriteChannels = new List<string> { "genel", "sohbet-odası" },
+                canVoice = false,
+                isDefaultMemberRole = true
+            });
+
+            SaveRolesToDiskLocked();
+        }
+    }
+
+    private static void SaveRolesToDiskLocked()
+    {
+        try
+        {
+            var snapshot = RoleDefinitions.Values
+                .OrderBy(r => r.name == "Admin" ? 0 : (r.name == "Uye" ? 1 : 2))
+                .ThenBy(r => r.name)
+                .ToList();
+            File.WriteAllText(RolesFilePath, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    private static void LoadChannelsFromDisk()
+    {
+        lock (HistoryLock)
+        {
+            try
+            {
+                if (!File.Exists(ChannelsFilePath)) return;
+                var list = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(ChannelsFilePath));
+                if (list is null) return;
+                foreach (var ch in list)
+                {
+                    if (!string.IsNullOrWhiteSpace(ch) && !ChannelHistories.ContainsKey(ch.Trim()))
+                    {
+                        ChannelHistories[ch.Trim()] = new List<ChatMessageItem>();
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static void SaveChannelsFromHistoryLocked()
+    {
+        try
+        {
+            var keys = ChannelHistories.Keys.OrderBy(k => k).ToList();
+            File.WriteAllText(ChannelsFilePath, JsonSerializer.Serialize(keys, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    private static void LoadHistoryFromDisk()
+    {
+        lock (HistoryLock)
+        {
+            try
+            {
+                if (!File.Exists(HistoryFilePath)) return;
+                var loaded = JsonSerializer.Deserialize<Dictionary<string, List<ChatMessageItem>>>(File.ReadAllText(HistoryFilePath));
+                if (loaded is null) return;
+                foreach (var kvp in loaded)
+                {
+                    var items = kvp.Value ?? new List<ChatMessageItem>();
+                    if (items.Count > MaxHistoryPerChannel)
+                    {
+                        items = items.Skip(items.Count - MaxHistoryPerChannel).ToList();
+                    }
+                    ChannelHistories[kvp.Key] = items;
+                }
+            }
+            catch { }
+        }
+    }
+
+    private static void SaveHistoryToDiskLocked()
+    {
+        try
+        {
+            var snapshot = ChannelHistories.ToDictionary(
+                kvp => kvp.Key,
+                kvp => kvp.Value.Skip(Math.Max(0, kvp.Value.Count - MaxHistoryPerChannel)).ToList()
+            );
+            File.WriteAllText(HistoryFilePath, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
+            SaveChannelsFromHistoryLocked();
+        }
+        catch { }
+    }
+
+    private static void LoadAccountsFromDisk()
+    {
+        lock (AccountsLock)
+        {
+            try
+            {
+                if (File.Exists(UsersFilePath))
+                {
+                    var list = JsonSerializer.Deserialize<List<UserAccountRecord>>(File.ReadAllText(UsersFilePath));
+                    if (list is not null)
+                    {
+                        foreach (var acc in list)
+                        {
+                            if (!string.IsNullOrWhiteSpace(acc.username))
+                            {
+                                if (string.IsNullOrWhiteSpace(acc.roleName))
+                                {
+                                    acc.roleName = acc.isAdmin ? "Admin" : "Uye";
+                                }
+                                UserAccounts[acc.username.Trim()] = acc;
+                                if (acc.isBanned && !string.IsNullOrWhiteSpace(acc.lastIp) && acc.lastIp != "local")
+                                {
+                                    BannedIps[acc.lastIp] = string.IsNullOrWhiteSpace(acc.banReason) ? "Yasaklandı" : acc.banReason;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (!UserAccounts.ContainsKey("admin"))
+            {
+                var salt = GenerateSalt();
+                UserAccounts["admin"] = new UserAccountRecord
+                {
+                    username = "admin",
+                    email = "admin@zenoris.local",
+                    passwordSalt = salt,
+                    passwordHash = HashWithSalt("admin123", salt),
+                    securityQuestion = "Varsayılan sistem anahtarı nedir?",
+                    securityAnswerHash = HashWithSalt(NormalizeAnswer("zenoris"), salt),
+                    inviteCodeUsed = "SYSTEM",
+                    roleName = "Admin",
+                    isAdmin = true,
+                    registerIp = "local",
+                    lastIp = "local",
+                    createdAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
+                    lastLoginAt = "-"
+                };
+                SaveAccountsToDiskLocked();
+            }
+        }
+    }
+
+    private static void SaveAccountsToDiskLocked()
+    {
+        try
+        {
+            var snapshot = UserAccounts.Values.OrderBy(u => u.username).ToList();
+            File.WriteAllText(UsersFilePath, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    private static void LoadInvitesFromDisk()
+    {
+        lock (InvitesLock)
+        {
+            try
+            {
+                if (File.Exists(InvitesFilePath))
+                {
+                    var list = JsonSerializer.Deserialize<List<InviteCodeRecord>>(File.ReadAllText(InvitesFilePath));
+                    if (list is not null)
+                    {
+                        foreach (var inv in list)
+                        {
+                            if (!string.IsNullOrWhiteSpace(inv.code))
+                            {
+                                InviteCodes[inv.code.Trim().ToUpperInvariant()] = inv;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (InviteCodes.IsEmpty)
+            {
+                InviteCodes["ZEN-VIP-2026"] = new InviteCodeRecord
+                {
+                    code = "ZEN-VIP-2026",
+                    createdBy = "admin",
+                    maxUses = 100,
+                    usedCount = 0,
+                    createdAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
+                    isActive = true
+                };
+                SaveInvitesToDiskLocked();
+            }
+        }
+    }
+
+    private static void SaveInvitesToDiskLocked()
+    {
+        try
+        {
+            var snapshot = InviteCodes.Values.OrderBy(i => i.code).ToList();
+            File.WriteAllText(InvitesFilePath, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
+    private string GetClientIp()
+    {
+        try
+        {
+            var httpCtx = Context.GetHttpContext();
+            if (httpCtx is not null)
+            {
+                var forwarded = httpCtx.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(forwarded))
+                {
+                    return forwarded.Split(',')[0].Trim();
+                }
+                var remoteIp = httpCtx.Connection.RemoteIpAddress;
+                if (remoteIp is not null)
+                {
+                    return remoteIp.IsIPv4MappedToIPv6 ? remoteIp.MapToIPv4().ToString() : remoteIp.ToString();
+                }
+            }
+        }
+        catch { }
+        return "cloud";
+    }
+
+    private bool TryGetAuthenticatedAccount(out string username, out UserAccountRecord? account)
+    {
+        username = "";
+        account = null;
+
+        if (!AuthenticatedConnections.TryGetValue(Context.ConnectionId, out var u) || string.IsNullOrWhiteSpace(u))
+            return false;
+
+        if (!UserAccounts.TryGetValue(u, out var acc) || acc is null || acc.isBanned)
+            return false;
+
+        if (ConnectionIps.TryGetValue(Context.ConnectionId, out var ip) && !string.IsNullOrWhiteSpace(ip) && BannedIps.ContainsKey(ip))
+            return false;
+
+        username = u;
+        account = acc;
+        return true;
+    }
+
+    private bool IsCallerAdmin() => TryGetAuthenticatedAccount(out _, out var acc) && acc is { isAdmin: true };
+
+    private static RoleDefinitionRecord GetRoleForAccount(UserAccountRecord acc)
+    {
+        lock (RolesLock)
+        {
+            if (!string.IsNullOrWhiteSpace(acc.roleName) && RoleDefinitions.TryGetValue(acc.roleName.Trim(), out var r))
+            {
+                return new RoleDefinitionRecord
+                {
+                    name = r.name,
+                    writeAllChannels = r.writeAllChannels || acc.isAdmin,
+                    allowedWriteChannels = r.allowedWriteChannels.ToList(),
+                    canVoice = r.canVoice || acc.isAdmin,
+                    isDefaultMemberRole = r.isDefaultMemberRole
+                };
+            }
+        }
+
+        return new RoleDefinitionRecord
+        {
+            name = acc.isAdmin ? "Admin" : "Uye",
+            writeAllChannels = acc.isAdmin,
+            allowedWriteChannels = new List<string> { "genel", "sohbet-odası" },
+            canVoice = acc.isAdmin
+        };
+    }
+
+    private static bool CanAccountWriteChannel(UserAccountRecord acc, string channelName)
+    {
+        if (acc.muteChat) return false;
+        var role = GetRoleForAccount(acc);
+        if (role.writeAllChannels || acc.isAdmin) return true;
+        return role.allowedWriteChannels.Any(c => string.Equals(c, channelName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static object BuildPermissionsPayload(UserAccountRecord acc)
+    {
+        var role = GetRoleForAccount(acc);
+        return new
+        {
+            roleName = role.name,
+            writeAllChannels = role.writeAllChannels || acc.isAdmin,
+            allowedWriteChannels = role.allowedWriteChannels.ToArray(),
+            canVoice = role.canVoice || acc.isAdmin,
+            isAdmin = acc.isAdmin,
+            muteChat = acc.muteChat,
+            muteVoice = acc.muteVoice,
+            restrictionNote = acc.restrictionNote
+        };
+    }
+
+    private static object BuildAuthPayload(bool ok, string message, UserAccountRecord? acc, string ip)
+    {
+        if (!ok || acc is null)
+        {
+            return new { ok = false, message, clientIp = ip };
+        }
+        var role = GetRoleForAccount(acc);
+        return new
+        {
+            ok = true,
+            message,
+            username = acc.username,
+            email = acc.email,
+            securityQuestion = acc.securityQuestion,
+            roleName = role.name,
+            writeAllChannels = role.writeAllChannels || acc.isAdmin,
+            allowedWriteChannels = role.allowedWriteChannels.ToArray(),
+            canVoice = role.canVoice || acc.isAdmin,
+            isAdmin = acc.isAdmin,
+            muteChat = acc.muteChat,
+            muteVoice = acc.muteVoice,
+            restrictionNote = acc.restrictionNote,
+            clientIp = ip
+        };
+    }
+
+    private static List<string> GetConnectionsByUserName(string userName) =>
+        ConnectedUsers.Where(kvp => string.Equals(kvp.Value, userName, StringComparison.OrdinalIgnoreCase))
+                      .Select(kvp => kvp.Key)
+                      .ToList();
+
+    public override async Task OnConnectedAsync()
+    {
+        var ip = GetClientIp();
+        ConnectionIps[Context.ConnectionId] = ip;
+        AfkConnections[Context.ConnectionId] = false;
+        SpeakingConnections[Context.ConnectionId] = false;
+
+        if (BannedIps.TryGetValue(ip, out var banReason))
+        {
+            await Clients.Caller.SendAsync("ForceBanned", $"Bu IP adresi ({ip}) yasaklandı. Sebep: {banReason}");
+            await base.OnConnectedAsync();
+            return;
+        }
+
+        Dictionary<string, List<ChatMessageItem>> snapshot;
+        lock (HistoryLock)
+        {
+            snapshot = ChannelHistories.ToDictionary(k => k.Key, v => v.Value.ToList());
+        }
+
+        await Clients.Caller.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+        await Clients.Caller.SendAsync("ReceiveChannelHistory", snapshot);
+        await BroadcastPresenceAsync();
+        await base.OnConnectedAsync();
+    }
+
+    public async Task RequestHistory()
+    {
+        Dictionary<string, List<ChatMessageItem>> snapshot;
+        lock (HistoryLock)
+        {
+            snapshot = ChannelHistories.ToDictionary(k => k.Key, v => v.Value.ToList());
+        }
+        await Clients.Caller.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+        await Clients.Caller.SendAsync("ReceiveChannelHistory", snapshot);
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        ConnectedUsers.TryRemove(Context.ConnectionId, out _);
+        AuthenticatedConnections.TryRemove(Context.ConnectionId, out _);
+        ConnectionIps.TryRemove(Context.ConnectionId, out _);
+        AfkConnections.TryRemove(Context.ConnectionId, out _);
+        SpeakingConnections.TryRemove(Context.ConnectionId, out _);
+        if (VoiceUsers.TryRemove(Context.ConnectionId, out _))
+        {
+            await Clients.Others.SendAsync("ReceiveVoiceSignal", Context.ConnectionId, "leave-voice", "{}");
+        }
+        await BroadcastPresenceAsync();
+        await base.OnDisconnectedAsync(exception);
+    }
+
+    public async Task RegisterAccount(string username, string email, string password, string securityQuestion, string securityAnswer, string inviteCode)
+    {
+        var ip = ConnectionIps.GetOrAdd(Context.ConnectionId, _ => GetClientIp());
+        if (BannedIps.TryGetValue(ip, out var banReason))
+        {
+            await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(false, $"IP adresiniz yasaklı ({banReason}).", null, ip));
+            return;
+        }
+
+        var u = (username ?? "").Trim();
+        var em = (email ?? "").Trim();
+        var pw = password ?? "";
+        var sq = (securityQuestion ?? "").Trim();
+        var sa = (securityAnswer ?? "").Trim();
+        var invCode = (inviteCode ?? "").Trim().ToUpperInvariant();
+
+        if (u.Length < 3 || !em.Contains('@') || pw.Length < 4 || sq.Length < 3 || sa.Length < 2 || string.IsNullOrWhiteSpace(invCode))
+        {
+            await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(false, "Lütfen tüm alanları kurallara uygun doldurun.", null, ip));
+            return;
+        }
+
+        string? failure = null;
+        UserAccountRecord? created = null;
+
+        lock (InvitesLock)
+        lock (AccountsLock)
+        {
+            if (!InviteCodes.TryGetValue(invCode, out var inv) || !inv.isActive)
+                failure = "Geçersiz veya pasif onay kodu.";
+            else if (inv.maxUses > 0 && inv.usedCount >= inv.maxUses)
+                failure = "Bu onay kodunun kullanım limiti dolmuş.";
+            else if (UserAccounts.ContainsKey(u))
+                failure = "Bu kullanıcı adı zaten kayıtlı.";
+            else if (UserAccounts.Values.Any(x => string.Equals(x.email, em, StringComparison.OrdinalIgnoreCase)))
+                failure = "Bu e-posta adresi zaten kullanılıyor.";
+            else
+            {
+                inv.usedCount++;
+                if (inv.maxUses > 0 && inv.usedCount >= inv.maxUses) inv.isActive = false;
+                SaveInvitesToDiskLocked();
+
+                var defaultRole = "Uye";
+                lock (RolesLock)
+                {
+                    var def = RoleDefinitions.Values.FirstOrDefault(r => r.isDefaultMemberRole);
+                    if (def is not null && !string.IsNullOrWhiteSpace(def.name)) defaultRole = def.name;
+                }
+
+                var salt = GenerateSalt();
+                created = new UserAccountRecord
+                {
+                    username = u,
+                    email = em,
+                    passwordSalt = salt,
+                    passwordHash = HashWithSalt(pw, salt),
+                    securityQuestion = sq,
+                    securityAnswerHash = HashWithSalt(NormalizeAnswer(sa), salt),
+                    inviteCodeUsed = invCode,
+                    roleName = defaultRole,
+                    isAdmin = false,
+                    registerIp = ip,
+                    lastIp = ip,
+                    createdAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
+                    lastLoginAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm")
+                };
+                UserAccounts[u] = created;
+                SaveAccountsToDiskLocked();
+            }
+        }
+
+        if (failure is not null || created is null)
+        {
+            await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(false, failure ?? "Kayıt başarısız.", null, ip));
+            return;
+        }
+
+        AuthenticatedConnections[Context.ConnectionId] = created.username;
+        ConnectedUsers[Context.ConnectionId] = created.username;
+        await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(true, "Üyelik oluşturuldu.", created, ip));
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task LoginAccount(string username, string password)
+    {
+        var ip = ConnectionIps.GetOrAdd(Context.ConnectionId, _ => GetClientIp());
+        if (BannedIps.TryGetValue(ip, out var banReason))
+        {
+            await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(false, $"IP adresiniz yasaklı ({banReason}).", null, ip));
+            return;
+        }
+
+        var u = (username ?? "").Trim();
+        var pw = password ?? "";
+        string? failure = null;
+        UserAccountRecord? acc = null;
+
+        lock (AccountsLock)
+        {
+            if (!UserAccounts.TryGetValue(u, out acc))
+                failure = "Kullanıcı bulunamadı.";
+            else if (acc.isBanned)
+                failure = $"Hesabınız yasaklandı. Sebep: {acc.banReason}";
+            else if (!string.Equals(HashWithSalt(pw, acc.passwordSalt), acc.passwordHash, StringComparison.Ordinal))
+                failure = "Şifre hatalı.";
+            else
+            {
+                if (string.IsNullOrWhiteSpace(acc.roleName)) acc.roleName = acc.isAdmin ? "Admin" : "Uye";
+                acc.lastIp = ip;
+                acc.lastLoginAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm");
+                SaveAccountsToDiskLocked();
+            }
+        }
+
+        if (failure is not null || acc is null)
+        {
+            await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(false, failure ?? "Giriş başarısız.", null, ip));
+            return;
+        }
+
+        AuthenticatedConnections[Context.ConnectionId] = acc.username;
+        ConnectedUsers[Context.ConnectionId] = acc.username;
+        await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(true, "Giriş başarılı.", acc, ip));
+
+        var myReqs = PendingRequests.Values.Where(r => string.Equals(r.toUser, acc.username, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (myReqs.Length > 0) await Clients.Caller.SendAsync("SyncFriendRequests", myReqs);
+
+        if (acc.isAdmin)
+        {
+            await SendAdminRolesAsync();
+            await SendAdminUsersAsync();
+            await SendAdminInvitesAsync();
+        }
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task GetSecurityQuestionForReset(string username)
+    {
+        var u = (username ?? "").Trim();
+        if (UserAccounts.TryGetValue(u, out var acc))
+            await Clients.Caller.SendAsync("SecurityQuestionResult", true, acc.username, acc.securityQuestion);
+        else
+            await Clients.Caller.SendAsync("SecurityQuestionResult", false, u, "");
+    }
+
+    public async Task ResetPasswordBySecurity(string username, string securityAnswer, string newPassword)
+    {
+        var u = (username ?? "").Trim();
+        var sa = NormalizeAnswer(securityAnswer);
+        var np = newPassword ?? "";
+        if (np.Length < 4)
+        {
+            await Clients.Caller.SendAsync("ResetPasswordResult", false, "Yeni şifre en az 4 karakter olmalı.");
+            return;
+        }
+
+        lock (AccountsLock)
+        {
+            if (!UserAccounts.TryGetValue(u, out var acc))
+            {
+                _ = Clients.Caller.SendAsync("ResetPasswordResult", false, "Kullanıcı bulunamadı.");
+                return;
+            }
+            if (!string.Equals(HashWithSalt(sa, acc.passwordSalt), acc.securityAnswerHash, StringComparison.Ordinal))
+            {
+                _ = Clients.Caller.SendAsync("ResetPasswordResult", false, "Güvenlik cevabı hatalı.");
+                return;
+            }
+            var salt = GenerateSalt();
+            acc.passwordSalt = salt;
+            acc.passwordHash = HashWithSalt(np, salt);
+            acc.securityAnswerHash = HashWithSalt(sa, salt);
+            SaveAccountsToDiskLocked();
+        }
+
+        await Clients.Caller.SendAsync("ResetPasswordResult", true, "Şifreniz güncellendi.");
+    }
+
+    public async Task AdminGetRoles() { if (IsCallerAdmin()) await SendAdminRolesAsync(); }
+
+    private async Task SendAdminRolesAsync()
+    {
+        List<RoleDefinitionRecord> list;
+        lock (RolesLock)
+        {
+            list = RoleDefinitions.Values.OrderBy(r => r.name == "Admin" ? 0 : (r.name == "Uye" ? 1 : 2)).ThenBy(r => r.name).ToList();
+        }
+        await Clients.Caller.SendAsync("AdminReceiveRoles", list);
+    }
+
+    public async Task AdminSaveRole(string roleName, bool writeAllChannels, string[] allowedWriteChannels, bool canVoice, bool setAsDefaultMember)
+    {
+        if (!IsCallerAdmin()) return;
+        var cleanName = (roleName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanName)) return;
+
+        var allowed = (allowedWriteChannels ?? Array.Empty<string>())
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        lock (RolesLock)
+        {
+            if (setAsDefaultMember)
+            {
+                foreach (var r in RoleDefinitions.Values) r.isDefaultMemberRole = false;
+            }
+
+            if (RoleDefinitions.TryGetValue(cleanName, out var existing))
+            {
+                existing.writeAllChannels = writeAllChannels;
+                existing.allowedWriteChannels = allowed;
+                existing.canVoice = canVoice;
+                if (setAsDefaultMember) existing.isDefaultMemberRole = true;
+            }
+            else
+            {
+                RoleDefinitions[cleanName] = new RoleDefinitionRecord
+                {
+                    name = cleanName,
+                    writeAllChannels = writeAllChannels,
+                    allowedWriteChannels = allowed,
+                    canVoice = canVoice,
+                    isDefaultMemberRole = setAsDefaultMember
+                };
+            }
+
+            if (!RoleDefinitions.Values.Any(r => r.isDefaultMemberRole) && RoleDefinitions.TryGetValue("Uye", out var uye))
+            {
+                uye.isDefaultMemberRole = true;
+            }
+            SaveRolesToDiskLocked();
+        }
+
+        await SendAdminRolesAsync();
+
+        List<UserAccountRecord> affected;
+        lock (AccountsLock)
+        {
+            affected = UserAccounts.Values.Where(u => !u.isBanned && string.Equals(u.roleName, cleanName, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+        foreach (var acc in affected)
+        {
+            var payload = BuildPermissionsPayload(acc);
+            foreach (var connId in GetConnectionsByUserName(acc.username))
+            {
+                await Clients.Client(connId).SendAsync("AccountRestrictionsUpdated", payload);
+            }
+        }
+    }
+
+    public async Task AdminDeleteRole(string roleName)
+    {
+        if (!IsCallerAdmin()) return;
+        var cleanName = (roleName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanName) ||
+            string.Equals(cleanName, "Admin", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cleanName, "Uye", StringComparison.OrdinalIgnoreCase)) return;
+
+        lock (RolesLock)
+        {
+            RoleDefinitions.TryRemove(cleanName, out _);
+            SaveRolesToDiskLocked();
+        }
+
+        lock (AccountsLock)
+        {
+            foreach (var u in UserAccounts.Values)
+            {
+                if (string.Equals(u.roleName, cleanName, StringComparison.OrdinalIgnoreCase)) u.roleName = "Uye";
+            }
+            SaveAccountsToDiskLocked();
+        }
+
+        await SendAdminRolesAsync();
+        await SendAdminUsersAsync();
+    }
+
+    public async Task AdminCreateGameChannels(string gameName)
+    {
+        if (!IsCallerAdmin()) return;
+        var slug = NormalizeChannelSlug(gameName);
+        if (string.IsNullOrWhiteSpace(slug)) return;
+
+        lock (HistoryLock)
+        {
+            ChannelHistories.TryAdd($"{slug}-alim-satim", new List<ChatMessageItem>());
+            ChannelHistories.TryAdd($"{slug}-sohbet", new List<ChatMessageItem>());
+            SaveHistoryToDiskLocked();
+        }
+        await Clients.All.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+    }
+
+    public async Task AdminRenameChannel(string oldChannelName, string newChannelName)
+    {
+        if (!IsCallerAdmin()) return;
+        var oldSlug = (oldChannelName ?? "").Trim();
+        var newSlug = NormalizeChannelSlug(newChannelName);
+        if (string.IsNullOrWhiteSpace(oldSlug) || string.IsNullOrWhiteSpace(newSlug) || IsProtectedChannel(oldSlug)) return;
+
+        Dictionary<string, List<ChatMessageItem>>? snapshot = null;
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.ContainsKey(newSlug)) return;
+            if (ChannelHistories.TryRemove(oldSlug, out var items))
+            {
+                items ??= new List<ChatMessageItem>();
+                foreach (var m in items) m.channel = newSlug;
+                ChannelHistories[newSlug] = items;
+                SaveHistoryToDiskLocked();
+                snapshot = ChannelHistories.ToDictionary(k => k.Key, v => v.Value.ToList());
+            }
+        }
+
+        if (snapshot is not null)
+        {
+            await Clients.All.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+            await Clients.All.SendAsync("ReceiveChannelHistory", snapshot);
+        }
+    }
+
+    public async Task AdminDeleteChannel(string channelName)
+    {
+        if (!IsCallerAdmin()) return;
+        var slug = (channelName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(slug) || IsProtectedChannel(slug)) return;
+
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.TryRemove(slug, out _)) SaveHistoryToDiskLocked();
+        }
+        await Clients.All.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+    }
+
+    public async Task AdminClearChannelHistory(string channelName)
+    {
+        if (!IsCallerAdmin()) return;
+        var slug = (channelName ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(slug)) return;
+
+        Dictionary<string, List<ChatMessageItem>>? snapshot = null;
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.ContainsKey(slug))
+            {
+                ChannelHistories[slug] = new List<ChatMessageItem>();
+                SaveHistoryToDiskLocked();
+                snapshot = ChannelHistories.ToDictionary(k => k.Key, v => v.Value.ToList());
+            }
+        }
+        if (snapshot is not null)
+        {
+            await Clients.All.SendAsync("ReceiveChannelHistory", snapshot);
+        }
+    }
+
+    public async Task AdminGetInvites() { if (IsCallerAdmin()) await SendAdminInvitesAsync(); }
+
+    private async Task SendAdminInvitesAsync()
+    {
+        List<InviteCodeRecord> list;
+        lock (InvitesLock) { list = InviteCodes.Values.OrderBy(i => i.code).ToList(); }
+        await Clients.Caller.SendAsync("AdminReceiveInvites", list);
+    }
+
+    public async Task AdminCreateInviteCode(string customCode, int maxUses)
+    {
+        if (!IsCallerAdmin() || !TryGetAuthenticatedAccount(out var actor, out _)) return;
+        var code = string.IsNullOrWhiteSpace(customCode)
+            ? "ZEN-" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()
+            : customCode.Trim().ToUpperInvariant();
+
+        InviteCodeRecord created;
+        lock (InvitesLock)
+        {
+            created = new InviteCodeRecord
+            {
+                code = code,
+                createdBy = actor,
+                maxUses = Math.Max(1, maxUses),
+                createdAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
+                isActive = true
+            };
+            InviteCodes[code] = created;
+            SaveInvitesToDiskLocked();
+        }
+        await Clients.Caller.SendAsync("InviteCodeCreated", created);
+        await SendAdminInvitesAsync();
+    }
+
+    public async Task AdminGetUsers() { if (IsCallerAdmin()) await SendAdminUsersAsync(); }
+
+    private async Task SendAdminUsersAsync()
+    {
+        object[] list;
+        lock (AccountsLock)
+        {
+            list = UserAccounts.Values.OrderBy(u => u.username).Select(u => new
+            {
+                u.username,
+                u.email,
+                u.securityQuestion,
+                u.inviteCodeUsed,
+                roleName = string.IsNullOrWhiteSpace(u.roleName) ? (u.isAdmin ? "Admin" : "Uye") : u.roleName,
+                u.isAdmin,
+                u.isBanned,
+                u.banReason,
+                u.muteChat,
+                u.muteVoice,
+                u.restrictionNote,
+                u.registerIp,
+                u.lastIp,
+                u.createdAt,
+                u.lastLoginAt
+            }).Cast<object>().ToArray();
+        }
+        await Clients.Caller.SendAsync("AdminReceiveUsers", list);
+    }
+
+    public async Task AdminUpdateUser(string targetUsername, string email, string securityQuestion, string newSecurityAnswer, string newPassword, string roleName, bool isAdmin, bool isBanned, string banReason, bool muteChat, bool muteVoice, string restrictionNote, bool banIpAlso)
+    {
+        if (!IsCallerAdmin()) return;
+        var target = (targetUsername ?? "").Trim();
+        UserAccountRecord? acc;
+
+        lock (AccountsLock)
+        {
+            if (!UserAccounts.TryGetValue(target, out acc)) return;
+            if (!string.IsNullOrWhiteSpace(email)) acc.email = email.Trim();
+            if (!string.IsNullOrWhiteSpace(securityQuestion)) acc.securityQuestion = securityQuestion.Trim();
+            if (!string.IsNullOrWhiteSpace(newSecurityAnswer)) acc.securityAnswerHash = HashWithSalt(NormalizeAnswer(newSecurityAnswer), acc.passwordSalt);
+            if (!string.IsNullOrWhiteSpace(newPassword) && newPassword.Length >= 4)
+            {
+                var salt = GenerateSalt();
+                acc.passwordSalt = salt;
+                acc.passwordHash = HashWithSalt(newPassword, salt);
+            }
+            acc.roleName = string.IsNullOrWhiteSpace(roleName) ? (isAdmin ? "Admin" : "Uye") : roleName.Trim();
+            acc.isAdmin = isAdmin;
+            acc.isBanned = isBanned;
+            acc.banReason = (banReason ?? "").Trim();
+            acc.muteChat = muteChat;
+            acc.muteVoice = muteVoice;
+            acc.restrictionNote = (restrictionNote ?? "").Trim();
+
+            if (banIpAlso && !string.IsNullOrWhiteSpace(acc.lastIp) && acc.lastIp != "cloud")
+            {
+                BannedIps[acc.lastIp] = string.IsNullOrWhiteSpace(acc.banReason) ? "Admin tarafından yasaklandı" : acc.banReason;
+            }
+            SaveAccountsToDiskLocked();
+        }
+
+        foreach (var connId in GetConnectionsByUserName(acc.username))
+        {
+            if (acc.isBanned)
+            {
+                ConnectedUsers.TryRemove(connId, out _);
+                AuthenticatedConnections.TryRemove(connId, out _);
+                await Clients.Client(connId).SendAsync("ForceBanned", $"Hesabınız yasaklandı. Sebep: {acc.banReason}");
+            }
+            else
+            {
+                await Clients.Client(connId).SendAsync("AccountRestrictionsUpdated", BuildPermissionsPayload(acc));
+            }
+        }
+
+        await SendAdminUsersAsync();
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task AdminUnbanIp(string ipAddress)
+    {
+        if (!IsCallerAdmin()) return;
+        if (!string.IsNullOrWhiteSpace(ipAddress))
+        {
+            BannedIps.TryRemove(ipAddress.Trim(), out _);
+            await SendAdminUsersAsync();
+        }
+    }
+
+    public async Task SendMessageToChannel(string channel, string senderName, string message)
+    {
+        if (string.IsNullOrWhiteSpace(message) || !TryGetAuthenticatedAccount(out var authUser, out var acc) || acc is null) return;
+        if (!CanAccountWriteChannel(acc, channel))
+        {
+            await Clients.Caller.SendAsync("ActionRestricted", $"'{channel}' odasına yazı yazma yetkiniz bulunmuyor.");
+            return;
+        }
+
+        var cleanChannel = string.IsNullOrWhiteSpace(channel) ? "genel" : channel.Trim();
+        var cleanMsg = message.Trim();
+        var timeText = DateTime.UtcNow.ToString("HH:mm");
+
+        lock (HistoryLock)
+        {
+            var list = ChannelHistories.GetOrAdd(cleanChannel, _ => new List<ChatMessageItem>());
+            list.Add(new ChatMessageItem { channel = cleanChannel, senderName = authUser, message = cleanMsg, timeText = timeText });
+            while (list.Count > MaxHistoryPerChannel) list.RemoveAt(0);
+            SaveHistoryToDiskLocked();
+        }
+
+        await Clients.All.SendAsync("ReceiveMessage", cleanChannel, authUser, cleanMsg, timeText);
+    }
+
+    public async Task SetAfkState(bool isAfk)
+    {
+        if (!TryGetAuthenticatedAccount(out _, out _)) return;
+        AfkConnections[Context.ConnectionId] = isAfk;
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task SetSpeakingState(bool isSpeaking)
+    {
+        if (!TryGetAuthenticatedAccount(out _, out _)) return;
+        SpeakingConnections[Context.ConnectionId] = isSpeaking;
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task SendFriendRequest(string fromUser, string toUser)
+    {
+        if (!TryGetAuthenticatedAccount(out var authFrom, out _)) return;
+        var cleanTo = (toUser ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanTo) || string.Equals(authFrom, cleanTo, StringComparison.OrdinalIgnoreCase)) return;
+
+        var item = new FriendRequestItem { requestId = Guid.NewGuid().ToString("N"), fromUser = authFrom, toUser = cleanTo };
+        PendingRequests[item.requestId] = item;
+
+        var targets = GetConnectionsByUserName(cleanTo);
+        if (targets.Count > 0) await Clients.Clients(targets).SendAsync("ReceiveFriendRequest", item);
+        await Clients.Caller.SendAsync("FriendRequestSent", item);
+    }
+
+    public async Task RespondFriendRequest(string requestId, bool accepted)
+    {
+        if (!TryGetAuthenticatedAccount(out _, out _)) return;
+        if (!PendingRequests.TryRemove(requestId, out var item)) return;
+
+        var payload = new { item.requestId, item.fromUser, item.toUser, accepted };
+        await Clients.Caller.SendAsync("FriendRequestResolved", payload);
+        var senders = GetConnectionsByUserName(item.fromUser);
+        if (senders.Count > 0) await Clients.Clients(senders).SendAsync("FriendRequestResolved", payload);
+    }
+
+    public async Task RemoveFriendMutual(string actorUser, string targetUser)
+    {
+        if (!TryGetAuthenticatedAccount(out var authActor, out _)) return;
+        var targets = GetConnectionsByUserName((targetUser ?? "").Trim());
+        if (targets.Count > 0) await Clients.Clients(targets).SendAsync("FriendRemovedByPeer", authActor);
+    }
+
+    public async Task BlockUserMutual(string actorUser, string targetUser)
+    {
+        if (!TryGetAuthenticatedAccount(out var authActor, out _)) return;
+        var targets = GetConnectionsByUserName((targetUser ?? "").Trim());
+        if (targets.Count > 0) await Clients.Clients(targets).SendAsync("BlockedByPeer", authActor);
+    }
+
+    private async Task BroadcastPresenceAsync()
+    {
+        var chatList = ConnectedUsers.Select(kvp =>
+        {
+            AfkConnections.TryGetValue(kvp.Key, out var afk);
+            SpeakingConnections.TryGetValue(kvp.Key, out var spk);
+            return new { connectionId = kvp.Key, name = kvp.Value, isAfk = afk, isSpeaking = spk };
+        }).ToArray();
+
+        await Clients.All.SendAsync("ReceivePresence", chatList, Array.Empty<object>());
+    }
+}
