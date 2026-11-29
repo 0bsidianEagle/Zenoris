@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -33,6 +34,9 @@ if (!Directory.Exists(wwwrootPath))
     Directory.CreateDirectory(wwwrootPath);
 }
 
+await UserGistBackup.RestoreUsersFromGistAsync();
+ChatHub.ReloadAccountsFromDisk();
+
 app.UseCors();
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -41,6 +45,101 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "zenoris-s
 app.MapHub<ChatHub>("/chathub");
 
 app.Run();
+
+public static class UserGistBackup
+{
+    private static readonly HttpClient Http = new();
+    private const string UsersFileName = "zenoris-users.json";
+
+    public static async Task RestoreUsersFromGistAsync()
+    {
+        var token = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+        var gistId = Environment.GetEnvironmentVariable("GIST_ID");
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(gistId))
+        {
+            return;
+        }
+
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/gists/{gistId}");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.UserAgent.ParseAdd("ZenorisServer");
+
+            var res = await Http.SendAsync(req);
+            if (!res.IsSuccessStatusCode)
+            {
+                return;
+            }
+
+            var jsonText = await res.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(jsonText);
+            if (!doc.RootElement.TryGetProperty("files", out var filesProp))
+            {
+                return;
+            }
+
+            if (filesProp.TryGetProperty(UsersFileName, out var userFileObj) &&
+                userFileObj.TryGetProperty("content", out var contentProp))
+            {
+                var content = contentProp.GetString();
+                var trimmed = (content ?? "").TrimStart();
+                if (!string.IsNullOrWhiteSpace(content) && trimmed.StartsWith("["))
+                {
+                    var targetPath = Path.Combine(AppContext.BaseDirectory, UsersFileName);
+                    await File.WriteAllTextAsync(targetPath, content, Encoding.UTF8);
+                }
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    public static async Task BackupUsersToGistAsync()
+    {
+        var token = Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+        var gistId = Environment.GetEnvironmentVariable("GIST_ID");
+        if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(gistId))
+        {
+            return;
+        }
+
+        try
+        {
+            var filePath = Path.Combine(AppContext.BaseDirectory, UsersFileName);
+            if (!File.Exists(filePath))
+            {
+                return;
+            }
+
+            var content = await File.ReadAllTextAsync(filePath, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                return;
+            }
+
+            var payload = new
+            {
+                files = new Dictionary<string, object>
+                {
+                    [UsersFileName] = new { content }
+                }
+            };
+
+            var body = JsonSerializer.Serialize(payload);
+            using var req = new HttpRequestMessage(HttpMethod.Patch, $"https://api.github.com/gists/{gistId}");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.UserAgent.ParseAdd("ZenorisServer");
+            req.Content = new StringContent(body, Encoding.UTF8, "application/json");
+
+            await Http.SendAsync(req);
+        }
+        catch
+        {
+        }
+    }
+}
 
 public sealed class ChatMessageItem
 {
@@ -145,6 +244,11 @@ public sealed class ChatHub : Hub
         LoadHistoryFromDisk();
         LoadAccountsFromDisk();
         LoadInvitesFromDisk();
+    }
+
+    public static void ReloadAccountsFromDisk()
+    {
+        LoadAccountsFromDisk();
     }
 
     private static string GenerateSalt()
@@ -381,6 +485,7 @@ public sealed class ChatHub : Hub
         {
             var snapshot = UserAccounts.Values.OrderBy(u => u.username).ToList();
             File.WriteAllText(UsersFilePath, JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true }));
+            _ = UserGistBackup.BackupUsersToGistAsync();
         }
         catch { }
     }
