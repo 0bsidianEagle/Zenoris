@@ -34,7 +34,6 @@ if (!Directory.Exists(wwwrootPath))
     Directory.CreateDirectory(wwwrootPath);
 }
 
-// Sunucu açılışında GitHub Gist'ten üye listesini geri yükle ve hesapları yenile
 await UserGistBackup.RestoreUsersFromGistAsync();
 ChatHub.ReloadAccountsFromDisk();
 
@@ -84,7 +83,7 @@ public static class UserGistBackup
                 userFileObj.TryGetProperty("content", out var contentProp))
             {
                 var content = contentProp.GetString();
-                if (!string.IsNullOrWhiteSpace(content))
+                if (!string.IsNullOrWhiteSpace(content) && content.TrimStart().StartsWith("["))
                 {
                     var targetPath = Path.Combine(AppContext.BaseDirectory, UsersFileName);
                     await File.WriteAllTextAsync(targetPath, content, Encoding.UTF8);
@@ -197,6 +196,24 @@ public sealed class FriendRequestItem
     public string toUser { get; set; } = "";
 }
 
+public sealed class AuthResultPayload
+{
+    public bool ok { get; set; }
+    public string message { get; set; } = "";
+    public string username { get; set; } = "";
+    public string email { get; set; } = "";
+    public string securityQuestion { get; set; } = "";
+    public string roleName { get; set; } = "Uye";
+    public bool writeAllChannels { get; set; }
+    public string[] allowedWriteChannels { get; set; } = Array.Empty<string>();
+    public bool canVoice { get; set; }
+    public bool isAdmin { get; set; }
+    public bool muteChat { get; set; }
+    public bool muteVoice { get; set; }
+    public string restrictionNote { get; set; } = "";
+    public string clientIp { get; set; } = "";
+}
+
 public sealed class ChatHub : Hub
 {
     private const int MaxHistoryPerChannel = 100;
@@ -249,6 +266,289 @@ public sealed class ChatHub : Hub
     public static void ReloadAccountsFromDisk()
     {
         LoadAccountsFromDisk();
+    }
+
+    private string GetClientIp()
+    {
+        var httpContext = Context.GetHttpContext();
+        var forwarded = httpContext?.Request.Headers["X-Forwarded-For"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(forwarded))
+        {
+            return forwarded.Split(',')[0].Trim();
+        }
+        return httpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    }
+
+    private static AuthResultPayload BuildAuthResult(bool ok, string message, UserAccountRecord? acc, string clientIp)
+    {
+        if (!ok || acc is null)
+        {
+            return new AuthResultPayload
+            {
+                ok = false,
+                message = message,
+                clientIp = clientIp
+            };
+        }
+
+        RoleDefinitions.TryGetValue(acc.roleName ?? "Uye", out var role);
+        var isAdmin = acc.isAdmin || string.Equals(acc.roleName, "Admin", StringComparison.OrdinalIgnoreCase);
+
+        return new AuthResultPayload
+        {
+            ok = true,
+            message = message,
+            username = acc.username,
+            email = acc.email,
+            securityQuestion = acc.securityQuestion,
+            roleName = string.IsNullOrWhiteSpace(acc.roleName) ? (isAdmin ? "Admin" : "Uye") : acc.roleName,
+            writeAllChannels = isAdmin || (role?.writeAllChannels ?? false),
+            allowedWriteChannels = role?.allowedWriteChannels?.ToArray() ?? new[] { "genel", "sohbet-odası" },
+            canVoice = isAdmin || (role?.canVoice ?? false),
+            isAdmin = isAdmin,
+            muteChat = acc.muteChat,
+            muteVoice = acc.muteVoice,
+            restrictionNote = acc.restrictionNote,
+            clientIp = clientIp
+        };
+    }
+
+    public async Task<AuthResultPayload> RegisterAccount(
+        string username,
+        string password,
+        string email = "",
+        string securityQuestion = "",
+        string securityAnswer = "",
+        string inviteCode = "")
+    {
+        var ip = GetClientIp();
+        ConnectionIps[Context.ConnectionId] = ip;
+
+        if (BannedIps.ContainsKey(ip))
+        {
+            return BuildAuthResult(false, "Bu IP adresi sistemden yasaklandı.", null, ip);
+        }
+
+        var cleanUser = (username ?? "").Trim();
+        var cleanPass = password ?? "";
+        var cleanEmail = (email ?? "").Trim();
+
+        if (cleanUser.Length < 2 || cleanUser.Length > 24)
+        {
+            return BuildAuthResult(false, "Kullanıcı adı 2-24 karakter arasında olmalıdır.", null, ip);
+        }
+
+        if (cleanPass.Length < 4)
+        {
+            return BuildAuthResult(false, "Şifre en az 4 karakter olmalıdır.", null, ip);
+        }
+
+        lock (AccountsLock)
+        {
+            if (UserAccounts.ContainsKey(cleanUser))
+            {
+                return BuildAuthResult(false, "Bu kullanıcı adı zaten kayıtlı.", null, ip);
+            }
+
+            if (!string.IsNullOrWhiteSpace(cleanEmail) &&
+                UserAccounts.Values.Any(u => string.Equals(u.email, cleanEmail, StringComparison.OrdinalIgnoreCase)))
+            {
+                return BuildAuthResult(false, "Bu e-posta adresi zaten kullanılıyor.", null, ip);
+            }
+
+            var cleanInvite = (inviteCode ?? "").Trim().ToUpperInvariant();
+            if (!string.IsNullOrWhiteSpace(cleanInvite) && InviteCodes.TryGetValue(cleanInvite, out var inv))
+            {
+                if (!inv.isActive || inv.usedCount >= inv.maxUses)
+                {
+                    return BuildAuthResult(false, "Davet kodu geçersiz veya kullanım limitine ulaştı.", null, ip);
+                }
+                inv.usedCount += 1;
+                SaveInvitesToDiskLocked();
+            }
+
+            var salt = GenerateSalt();
+            var newAcc = new UserAccountRecord
+            {
+                username = cleanUser,
+                email = cleanEmail,
+                passwordSalt = salt,
+                passwordHash = HashWithSalt(cleanPass, salt),
+                securityQuestion = string.IsNullOrWhiteSpace(securityQuestion) ? "Varsayılan anahtar nedir?" : securityQuestion.Trim(),
+                securityAnswerHash = HashWithSalt(NormalizeAnswer(string.IsNullOrWhiteSpace(securityAnswer) ? "zenoris" : securityAnswer), salt),
+                inviteCodeUsed = cleanInvite,
+                roleName = "Uye",
+                isAdmin = false,
+                registerIp = ip,
+                lastIp = ip,
+                createdAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
+                lastLoginAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm")
+            };
+
+            UserAccounts[cleanUser] = newAcc;
+            SaveAccountsToDiskLocked();
+
+            AuthenticatedConnections[Context.ConnectionId] = cleanUser;
+            ConnectedUsers[Context.ConnectionId] = cleanUser;
+
+            return BuildAuthResult(true, "Kayıt başarılı.", newAcc, ip);
+        }
+    }
+
+    public async Task<AuthResultPayload> LoginAccount(string username, string password)
+    {
+        var ip = GetClientIp();
+        ConnectionIps[Context.ConnectionId] = ip;
+
+        if (BannedIps.ContainsKey(ip))
+        {
+            return BuildAuthResult(false, "Bu IP adresi sistemden yasaklandı.", null, ip);
+        }
+
+        var cleanUser = (username ?? "").Trim();
+        var cleanPass = password ?? "";
+
+        if (string.IsNullOrWhiteSpace(cleanUser) || string.IsNullOrWhiteSpace(cleanPass))
+        {
+            return BuildAuthResult(false, "Kullanıcı adı ve şifre zorunludur.", null, ip);
+        }
+
+        lock (AccountsLock)
+        {
+            if (!UserAccounts.TryGetValue(cleanUser, out var acc))
+            {
+                return BuildAuthResult(false, "Kullanıcı bulunamadı.", null, ip);
+            }
+
+            if (acc.isBanned)
+            {
+                return BuildAuthResult(false, $"Hesabınız yasaklandı. Sebep: {acc.banReason}", acc, ip);
+            }
+
+            var computedHash = HashWithSalt(cleanPass, acc.passwordSalt);
+            if (!string.Equals(computedHash, acc.passwordHash, StringComparison.Ordinal))
+            {
+                return BuildAuthResult(false, "Şifre hatalı.", null, ip);
+            }
+
+            acc.lastIp = ip;
+            acc.lastLoginAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm");
+            SaveAccountsToDiskLocked();
+
+            AuthenticatedConnections[Context.ConnectionId] = acc.username;
+            ConnectedUsers[Context.ConnectionId] = acc.username;
+
+            return BuildAuthResult(true, "Giriş başarılı.", acc, ip);
+        }
+    }
+
+    public async Task<string[]> GetChannels()
+    {
+        await Task.CompletedTask;
+        return GetOrderedChannelNames();
+    }
+
+    public async Task<List<ChatMessageItem>> GetChannelHistory(string channel)
+    {
+        await Task.CompletedTask;
+        var slug = NormalizeChannelSlug(channel);
+        if (string.IsNullOrWhiteSpace(slug)) slug = "genel";
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.TryGetValue(slug, out var list))
+            {
+                return list.ToList();
+            }
+            return new List<ChatMessageItem>();
+        }
+    }
+
+    public async Task SendChannelMessage(string channel, string senderName, string message)
+    {
+        var slug = NormalizeChannelSlug(channel);
+        if (string.IsNullOrWhiteSpace(slug)) slug = "genel";
+        var cleanMsg = (message ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanMsg)) return;
+
+        var user = AuthenticatedConnections.TryGetValue(Context.ConnectionId, out var authUser)
+            ? authUser
+            : (string.IsNullOrWhiteSpace(senderName) ? "Misafir" : senderName.Trim());
+
+        var item = new ChatMessageItem
+        {
+            channel = slug,
+            senderName = user,
+            message = cleanMsg,
+            timeText = DateTime.Now.ToString("HH:mm")
+        };
+
+        lock (HistoryLock)
+        {
+            if (!ChannelHistories.TryGetValue(slug, out var list))
+            {
+                list = new List<ChatMessageItem>();
+                ChannelHistories[slug] = list;
+            }
+            list.Add(item);
+            if (list.Count > MaxHistoryPerChannel)
+            {
+                list.RemoveRange(0, list.Count - MaxHistoryPerChannel);
+            }
+            SaveHistoryToDiskLocked();
+        }
+
+        await Clients.All.SendAsync("ReceiveChannelMessage", item);
+    }
+
+    public async Task<bool> CreateChannel(string channelName)
+    {
+        var slug = NormalizeChannelSlug(channelName);
+        if (string.IsNullOrWhiteSpace(slug)) return false;
+
+        lock (HistoryLock)
+        {
+            if (!ChannelHistories.ContainsKey(slug))
+            {
+                ChannelHistories[slug] = new List<ChatMessageItem>();
+                SaveChannelsFromHistoryLocked();
+            }
+        }
+
+        await Clients.All.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+        return true;
+    }
+
+    public async Task<bool> DeleteChannel(string channelName)
+    {
+        var slug = NormalizeChannelSlug(channelName);
+        if (string.IsNullOrWhiteSpace(slug) || IsProtectedChannel(slug)) return false;
+
+        bool removed;
+        lock (HistoryLock)
+        {
+            removed = ChannelHistories.TryRemove(slug, out _);
+            if (removed)
+            {
+                SaveChannelsFromHistoryLocked();
+            }
+        }
+
+        if (removed)
+        {
+            await Clients.All.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
+        }
+        return removed;
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        ConnectedUsers.TryRemove(Context.ConnectionId, out _);
+        AuthenticatedConnections.TryRemove(Context.ConnectionId, out _);
+        ConnectionIps.TryRemove(Context.ConnectionId, out _);
+        AfkConnections.TryRemove(Context.ConnectionId, out _);
+        SpeakingConnections.TryRemove(Context.ConnectionId, out _);
+        VoiceUsers.TryRemove(Context.ConnectionId, out _);
+        await base.OnDisconnectedAsync(exception);
     }
 
     private static string GenerateSalt()
