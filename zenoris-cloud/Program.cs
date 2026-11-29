@@ -83,7 +83,8 @@ public static class UserGistBackup
                 userFileObj.TryGetProperty("content", out var contentProp))
             {
                 var content = contentProp.GetString();
-                if (!string.IsNullOrWhiteSpace(content) && content.TrimStart().StartsWith("["))
+                var trimmed = (content ?? "").TrimStart();
+                if (!string.IsNullOrWhiteSpace(content) && trimmed.StartsWith("["))
                 {
                     var targetPath = Path.Combine(AppContext.BaseDirectory, UsersFileName);
                     await File.WriteAllTextAsync(targetPath, content, Encoding.UTF8);
@@ -313,6 +314,15 @@ public sealed class ChatHub : Hub
         };
     }
 
+    public Task<AuthResultPayload> Register(
+        string username,
+        string password,
+        string email = "",
+        string securityQuestion = "",
+        string securityAnswer = "",
+        string inviteCode = "") =>
+        RegisterAccount(username, password, email, securityQuestion, securityAnswer, inviteCode);
+
     public async Task<AuthResultPayload> RegisterAccount(
         string username,
         string password,
@@ -321,6 +331,7 @@ public sealed class ChatHub : Hub
         string securityAnswer = "",
         string inviteCode = "")
     {
+        await Task.CompletedTask;
         var ip = GetClientIp();
         ConnectionIps[Context.ConnectionId] = ip;
 
@@ -395,8 +406,12 @@ public sealed class ChatHub : Hub
         }
     }
 
+    public Task<AuthResultPayload> Login(string username, string password) =>
+        LoginAccount(username, password);
+
     public async Task<AuthResultPayload> LoginAccount(string username, string password)
     {
+        await Task.CompletedTask;
         var ip = GetClientIp();
         ConnectionIps[Context.ConnectionId] = ip;
 
