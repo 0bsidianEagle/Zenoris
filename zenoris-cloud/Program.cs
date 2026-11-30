@@ -1437,6 +1437,36 @@ public sealed class ChatHub : Hub
         await BroadcastPresenceAsync();
     }
 
+    public async Task SetVoiceState(bool inVoice, string nickName)
+    {
+        if (!TryGetAuthenticatedAccount(out var authUser, out var acc) || acc is null) return;
+        if (inVoice)
+        {
+            if (!acc.isAdmin && !GetRoleForAccount(acc).canVoice) return;
+            if (acc.muteVoice) return;
+            VoiceUsers[Context.ConnectionId] = authUser;
+        }
+        else
+        {
+            VoiceUsers.TryRemove(Context.ConnectionId, out _);
+            SpeakingConnections[Context.ConnectionId] = false;
+        }
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task SendVoiceSignal(string targetConnectionId, string signalType, string payloadJson)
+    {
+        if (!TryGetAuthenticatedAccount(out _, out _)) return;
+        if (!string.IsNullOrWhiteSpace(targetConnectionId))
+        {
+            await Clients.Client(targetConnectionId).SendAsync("ReceiveVoiceSignal", Context.ConnectionId, signalType, payloadJson);
+        }
+        else
+        {
+            await Clients.Others.SendAsync("ReceiveVoiceSignal", Context.ConnectionId, signalType, payloadJson);
+        }
+    }
+
     public async Task SendFriendRequest(string fromUser, string toUser)
     {
         if (!TryGetAuthenticatedAccount(out var authFrom, out _)) return;
@@ -1500,6 +1530,28 @@ public sealed class ChatHub : Hub
             };
         }).ToArray();
 
-        await Clients.All.SendAsync("ReceivePresence", chatList, Array.Empty<object>());
+        var voiceList = VoiceUsers.Select(kvp =>
+        {
+            AcpConnections.TryGetValue(kvp.Key, out var acp);
+            SpeakingConnections.TryGetValue(kvp.Key, out var spk);
+            DeafenedConnections.TryGetValue(kvp.Key, out var deaf);
+            UserAccounts.TryGetValue(kvp.Value, out var acc);
+            var role = acc is not null ? GetRoleForAccount(acc) : new RoleDefinitionRecord();
+            return new
+            {
+                connectionId = kvp.Key,
+                name = kvp.Value,
+                isAcp = acp,
+                isSpeaking = spk,
+                isDeafened = deaf,
+                roleName = role.name,
+                roleColor = role.color,
+                roleBadge = role.badge,
+                avatarUrl = acc?.avatarUrl ?? "",
+                bio = acc?.bio ?? ""
+            };
+        }).ToArray();
+
+        await Clients.All.SendAsync("ReceivePresence", chatList, voiceList);
     }
 }
