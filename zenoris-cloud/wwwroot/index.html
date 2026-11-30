@@ -2029,7 +2029,7 @@
             isLocalAcp = Boolean(nextState);
             const btn = document.getElementById("acpBtn");
             if (btn) {
-                btn.classList.toggle("acp-active", isLocalAcp);
+                btn.classList.toggle("acp-active", isLocal);
                 btn.textContent = isLocalAcp ? "⏳ ACP Açık" : "⏳ ACP";
             }
             if (currentAccount.loggedIn && connection.state === signalR.HubConnectionState.Connected) {
