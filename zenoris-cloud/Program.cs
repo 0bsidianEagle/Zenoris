@@ -143,15 +143,21 @@ public static class UserGistBackup
 
 public sealed class ChatMessageItem
 {
+    public string id { get; set; } = Guid.NewGuid().ToString("N");
     public string channel { get; set; } = "genel";
     public string senderName { get; set; } = "";
     public string message { get; set; } = "";
     public string timeText { get; set; } = "";
+    public bool isEdited { get; set; }
+    public bool isDeleted { get; set; }
+    public string? previousMessage { get; set; }
 }
 
 public sealed class RoleDefinitionRecord
 {
     public string name { get; set; } = "Uye";
+    public string color { get; set; } = "#7cc0ff";
+    public string badge { get; set; } = "";
     public bool writeAllChannels { get; set; }
     public List<string> allowedWriteChannels { get; set; } = new();
     public bool canVoice { get; set; }
@@ -168,6 +174,8 @@ public sealed class UserAccountRecord
     public string securityAnswerHash { get; set; } = "";
     public string inviteCodeUsed { get; set; } = "";
     public string roleName { get; set; } = "Uye";
+    public string bio { get; set; } = "";
+    public string avatarUrl { get; set; } = "";
     public bool isAdmin { get; set; }
     public bool isBanned { get; set; }
     public string banReason { get; set; } = "";
@@ -210,8 +218,9 @@ public sealed class ChatHub : Hub
     private static readonly ConcurrentDictionary<string, string> ConnectedUsers = new();
     private static readonly ConcurrentDictionary<string, string> AuthenticatedConnections = new();
     private static readonly ConcurrentDictionary<string, string> ConnectionIps = new();
-    private static readonly ConcurrentDictionary<string, bool> AfkConnections = new();
+    private static readonly ConcurrentDictionary<string, bool> AcpConnections = new();
     private static readonly ConcurrentDictionary<string, bool> SpeakingConnections = new();
+    private static readonly ConcurrentDictionary<string, bool> DeafenedConnections = new();
     private static readonly ConcurrentDictionary<string, string> VoiceUsers = new();
     private static readonly ConcurrentDictionary<string, List<ChatMessageItem>> ChannelHistories = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, FriendRequestItem> PendingRequests = new();
@@ -231,6 +240,7 @@ public sealed class ChatHub : Hub
         {
             new()
             {
+                id = "welcome-genel",
                 channel = "genel",
                 senderName = "Zenoris",
                 message = "Zenoris bulut sunucusuna bağlandı.",
@@ -313,6 +323,8 @@ public sealed class ChatHub : Hub
                             if (!string.IsNullOrWhiteSpace(r.name))
                             {
                                 r.allowedWriteChannels ??= new List<string>();
+                                if (string.IsNullOrWhiteSpace(r.color)) r.color = "#7cc0ff";
+                                r.badge ??= "";
                                 RoleDefinitions[r.name.Trim()] = r;
                             }
                         }
@@ -324,6 +336,8 @@ public sealed class ChatHub : Hub
             RoleDefinitions.TryAdd("Admin", new RoleDefinitionRecord
             {
                 name = "Admin",
+                color = "#ffd43b",
+                badge = "👑",
                 writeAllChannels = true,
                 allowedWriteChannels = new List<string>(),
                 canVoice = true,
@@ -333,6 +347,8 @@ public sealed class ChatHub : Hub
             RoleDefinitions.TryAdd("Uye", new RoleDefinitionRecord
             {
                 name = "Uye",
+                color = "#7cc0ff",
+                badge = "",
                 writeAllChannels = false,
                 allowedWriteChannels = new List<string> { "genel", "sohbet-odası" },
                 canVoice = false,
@@ -399,6 +415,10 @@ public sealed class ChatHub : Hub
                 foreach (var kvp in loaded)
                 {
                     var items = kvp.Value ?? new List<ChatMessageItem>();
+                    foreach (var m in items)
+                    {
+                        if (string.IsNullOrWhiteSpace(m.id)) m.id = Guid.NewGuid().ToString("N");
+                    }
                     if (items.Count > MaxHistoryPerChannel)
                     {
                         items = items.Skip(items.Count - MaxHistoryPerChannel).ToList();
@@ -443,6 +463,8 @@ public sealed class ChatHub : Hub
                                 {
                                     acc.roleName = acc.isAdmin ? "Admin" : "Uye";
                                 }
+                                acc.bio ??= "";
+                                acc.avatarUrl ??= "";
                                 UserAccounts[acc.username.Trim()] = acc;
                                 if (acc.isBanned && !string.IsNullOrWhiteSpace(acc.lastIp) && acc.lastIp != "local")
                                 {
@@ -468,6 +490,7 @@ public sealed class ChatHub : Hub
                     securityAnswerHash = HashWithSalt(NormalizeAnswer("zenoris"), salt),
                     inviteCodeUsed = "SYSTEM",
                     roleName = "Admin",
+                    bio = "Sistem Yöneticisi",
                     isAdmin = true,
                     registerIp = "local",
                     lastIp = "local",
@@ -592,6 +615,8 @@ public sealed class ChatHub : Hub
                 return new RoleDefinitionRecord
                 {
                     name = r.name,
+                    color = string.IsNullOrWhiteSpace(r.color) ? (acc.isAdmin ? "#ffd43b" : "#7cc0ff") : r.color,
+                    badge = r.badge ?? "",
                     writeAllChannels = r.writeAllChannels || acc.isAdmin,
                     allowedWriteChannels = r.allowedWriteChannels.ToList(),
                     canVoice = r.canVoice || acc.isAdmin,
@@ -603,6 +628,8 @@ public sealed class ChatHub : Hub
         return new RoleDefinitionRecord
         {
             name = acc.isAdmin ? "Admin" : "Uye",
+            color = acc.isAdmin ? "#ffd43b" : "#7cc0ff",
+            badge = acc.isAdmin ? "👑" : "",
             writeAllChannels = acc.isAdmin,
             allowedWriteChannels = new List<string> { "genel", "sohbet-odası" },
             canVoice = acc.isAdmin
@@ -623,6 +650,8 @@ public sealed class ChatHub : Hub
         return new
         {
             roleName = role.name,
+            roleColor = role.color,
+            roleBadge = role.badge,
             writeAllChannels = role.writeAllChannels || acc.isAdmin,
             allowedWriteChannels = role.allowedWriteChannels.ToArray(),
             canVoice = role.canVoice || acc.isAdmin,
@@ -646,8 +675,12 @@ public sealed class ChatHub : Hub
             message,
             username = acc.username,
             email = acc.email,
+            bio = acc.bio,
+            avatarUrl = acc.avatarUrl,
             securityQuestion = acc.securityQuestion,
             roleName = role.name,
+            roleColor = role.color,
+            roleBadge = role.badge,
             writeAllChannels = role.writeAllChannels || acc.isAdmin,
             allowedWriteChannels = role.allowedWriteChannels.ToArray(),
             canVoice = role.canVoice || acc.isAdmin,
@@ -668,8 +701,9 @@ public sealed class ChatHub : Hub
     {
         var ip = GetClientIp();
         ConnectionIps[Context.ConnectionId] = ip;
-        AfkConnections[Context.ConnectionId] = false;
+        AcpConnections[Context.ConnectionId] = false;
         SpeakingConnections[Context.ConnectionId] = false;
+        DeafenedConnections[Context.ConnectionId] = false;
 
         if (BannedIps.TryGetValue(ip, out var banReason))
         {
@@ -706,8 +740,9 @@ public sealed class ChatHub : Hub
         ConnectedUsers.TryRemove(Context.ConnectionId, out _);
         AuthenticatedConnections.TryRemove(Context.ConnectionId, out _);
         ConnectionIps.TryRemove(Context.ConnectionId, out _);
-        AfkConnections.TryRemove(Context.ConnectionId, out _);
+        AcpConnections.TryRemove(Context.ConnectionId, out _);
         SpeakingConnections.TryRemove(Context.ConnectionId, out _);
+        DeafenedConnections.TryRemove(Context.ConnectionId, out _);
         if (VoiceUsers.TryRemove(Context.ConnectionId, out _))
         {
             await Clients.Others.SendAsync("ReceiveVoiceSignal", Context.ConnectionId, "leave-voice", "{}");
@@ -776,6 +811,8 @@ public sealed class ChatHub : Hub
                     securityAnswerHash = HashWithSalt(NormalizeAnswer(sa), salt),
                     inviteCodeUsed = invCode,
                     roleName = defaultRole,
+                    bio = "",
+                    avatarUrl = "",
                     isAdmin = false,
                     registerIp = ip,
                     lastIp = ip,
@@ -852,6 +889,46 @@ public sealed class ChatHub : Hub
         await BroadcastPresenceAsync();
     }
 
+    public async Task UpdateOwnProfile(string email, string bio, string avatarUrl, string securityQuestion, string securityAnswer)
+    {
+        if (!TryGetAuthenticatedAccount(out var authUser, out var acc) || acc is null) return;
+        var ip = ConnectionIps.GetOrAdd(Context.ConnectionId, _ => GetClientIp());
+        var cleanEmail = (email ?? "").Trim();
+        var cleanBio = (bio ?? "").Trim();
+        var cleanAvatar = (avatarUrl ?? "").Trim();
+        var cleanSq = (securityQuestion ?? "").Trim();
+        var cleanSa = (securityAnswer ?? "").Trim();
+
+        if (!string.IsNullOrWhiteSpace(cleanEmail) && !cleanEmail.Contains('@'))
+        {
+            await Clients.Caller.SendAsync("ProfileUpdated", false, "Geçerli bir e-posta adresi girin.", BuildAuthPayload(true, "", acc, ip));
+            return;
+        }
+
+        if (cleanBio.Length > 160) cleanBio = cleanBio[..160];
+
+        lock (AccountsLock)
+        {
+            if (!string.IsNullOrWhiteSpace(cleanEmail) &&
+                UserAccounts.Values.Any(x => !string.Equals(x.username, authUser, StringComparison.OrdinalIgnoreCase) &&
+                                           string.Equals(x.email, cleanEmail, StringComparison.OrdinalIgnoreCase)))
+            {
+                _ = Clients.Caller.SendAsync("ProfileUpdated", false, "Bu e-posta başka bir hesapta kullanılıyor.", BuildAuthPayload(true, "", acc, ip));
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(cleanEmail)) acc.email = cleanEmail;
+            acc.bio = cleanBio;
+            acc.avatarUrl = cleanAvatar;
+            if (!string.IsNullOrWhiteSpace(cleanSq)) acc.securityQuestion = cleanSq;
+            if (!string.IsNullOrWhiteSpace(cleanSa)) acc.securityAnswerHash = HashWithSalt(NormalizeAnswer(cleanSa), acc.passwordSalt);
+            SaveAccountsToDiskLocked();
+        }
+
+        await Clients.Caller.SendAsync("ProfileUpdated", true, "Profil bilgileri güncellendi.", BuildAuthPayload(true, "Profil güncellendi.", acc, ip));
+        await BroadcastPresenceAsync();
+    }
+
     public async Task GetSecurityQuestionForReset(string username)
     {
         var u = (username ?? "").Trim();
@@ -906,11 +983,13 @@ public sealed class ChatHub : Hub
         await Clients.Caller.SendAsync("AdminReceiveRoles", list);
     }
 
-    public async Task AdminSaveRole(string roleName, bool writeAllChannels, string[] allowedWriteChannels, bool canVoice, bool setAsDefaultMember)
+    public async Task AdminSaveRole(string roleName, string roleColor, string roleBadge, bool writeAllChannels, string[] allowedWriteChannels, bool canVoice, bool setAsDefaultMember)
     {
         if (!IsCallerAdmin()) return;
         var cleanName = (roleName ?? "").Trim();
         if (string.IsNullOrWhiteSpace(cleanName)) return;
+        var cleanColor = string.IsNullOrWhiteSpace(roleColor) ? "#7cc0ff" : roleColor.Trim();
+        var cleanBadge = (roleBadge ?? "").Trim();
 
         var allowed = (allowedWriteChannels ?? Array.Empty<string>())
             .Where(c => !string.IsNullOrWhiteSpace(c))
@@ -927,6 +1006,8 @@ public sealed class ChatHub : Hub
 
             if (RoleDefinitions.TryGetValue(cleanName, out var existing))
             {
+                existing.color = cleanColor;
+                existing.badge = cleanBadge;
                 existing.writeAllChannels = writeAllChannels;
                 existing.allowedWriteChannels = allowed;
                 existing.canVoice = canVoice;
@@ -937,6 +1018,8 @@ public sealed class ChatHub : Hub
                 RoleDefinitions[cleanName] = new RoleDefinitionRecord
                 {
                     name = cleanName,
+                    color = cleanColor,
+                    badge = cleanBadge,
                     writeAllChannels = writeAllChannels,
                     allowedWriteChannels = allowed,
                     canVoice = canVoice,
@@ -952,6 +1035,7 @@ public sealed class ChatHub : Hub
         }
 
         await SendAdminRolesAsync();
+        await BroadcastPresenceAsync();
 
         List<UserAccountRecord> affected;
         lock (AccountsLock)
@@ -993,6 +1077,7 @@ public sealed class ChatHub : Hub
 
         await SendAdminRolesAsync();
         await SendAdminUsersAsync();
+        await BroadcastPresenceAsync();
     }
 
     public async Task AdminCreateGameChannels(string gameName)
@@ -1118,6 +1203,8 @@ public sealed class ChatHub : Hub
             {
                 u.username,
                 u.email,
+                u.bio,
+                u.avatarUrl,
                 u.securityQuestion,
                 u.inviteCodeUsed,
                 roleName = string.IsNullOrWhiteSpace(u.roleName) ? (u.isAdmin ? "Admin" : "Uye") : u.roleName,
@@ -1209,22 +1296,130 @@ public sealed class ChatHub : Hub
         var cleanChannel = string.IsNullOrWhiteSpace(channel) ? "genel" : channel.Trim();
         var cleanMsg = message.Trim();
         var timeText = DateTime.UtcNow.ToString("HH:mm");
+        var role = GetRoleForAccount(acc);
+
+        var item = new ChatMessageItem
+        {
+            id = Guid.NewGuid().ToString("N"),
+            channel = cleanChannel,
+            senderName = authUser,
+            message = cleanMsg,
+            timeText = timeText
+        };
 
         lock (HistoryLock)
         {
             var list = ChannelHistories.GetOrAdd(cleanChannel, _ => new List<ChatMessageItem>());
-            list.Add(new ChatMessageItem { channel = cleanChannel, senderName = authUser, message = cleanMsg, timeText = timeText });
+            list.Add(item);
             while (list.Count > MaxHistoryPerChannel) list.RemoveAt(0);
             SaveHistoryToDiskLocked();
         }
 
-        await Clients.All.SendAsync("ReceiveMessage", cleanChannel, authUser, cleanMsg, timeText);
+        await Clients.All.SendAsync("ReceiveMessage", cleanChannel, authUser, cleanMsg, timeText, item.id, role.color, role.badge, acc.avatarUrl);
     }
 
-    public async Task SetAfkState(bool isAfk)
+    public async Task EditChannelMessage(string channel, string messageId, string newMessage)
+    {
+        if (!TryGetAuthenticatedAccount(out var authUser, out var acc) || acc is null) return;
+        var cleanChannel = string.IsNullOrWhiteSpace(channel) ? "genel" : channel.Trim();
+        var cleanText = (newMessage ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(messageId) || string.IsNullOrWhiteSpace(cleanText)) return;
+
+        ChatMessageItem? target = null;
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.TryGetValue(cleanChannel, out var list))
+            {
+                target = list.FirstOrDefault(m => m.id == messageId);
+                if (target is not null && !target.isDeleted)
+                {
+                    if (!acc.isAdmin && !string.Equals(target.senderName, authUser, StringComparison.OrdinalIgnoreCase)) return;
+                    target.previousMessage ??= target.message;
+                    target.message = cleanText;
+                    target.isEdited = true;
+                    SaveHistoryToDiskLocked();
+                }
+                else
+                {
+                    target = null;
+                }
+            }
+        }
+
+        if (target is not null)
+        {
+            await Clients.All.SendAsync("MessageEdited", cleanChannel, target.id, target.message, target.isEdited);
+        }
+    }
+
+    public async Task DeleteChannelMessage(string channel, string messageId)
+    {
+        if (!TryGetAuthenticatedAccount(out var authUser, out var acc) || acc is null) return;
+        var cleanChannel = string.IsNullOrWhiteSpace(channel) ? "genel" : channel.Trim();
+        if (string.IsNullOrWhiteSpace(messageId)) return;
+
+        ChatMessageItem? target = null;
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.TryGetValue(cleanChannel, out var list))
+            {
+                target = list.FirstOrDefault(m => m.id == messageId);
+                if (target is not null && !target.isDeleted)
+                {
+                    if (!acc.isAdmin && !string.Equals(target.senderName, authUser, StringComparison.OrdinalIgnoreCase)) return;
+                    target.previousMessage = target.message;
+                    target.isDeleted = true;
+                    SaveHistoryToDiskLocked();
+                }
+                else
+                {
+                    target = null;
+                }
+            }
+        }
+
+        if (target is not null)
+        {
+            await Clients.All.SendAsync("MessageDeleted", cleanChannel, target.id, true);
+        }
+    }
+
+    public async Task RestoreChannelMessage(string channel, string messageId)
+    {
+        if (!TryGetAuthenticatedAccount(out var authUser, out var acc) || acc is null) return;
+        var cleanChannel = string.IsNullOrWhiteSpace(channel) ? "genel" : channel.Trim();
+        if (string.IsNullOrWhiteSpace(messageId)) return;
+
+        ChatMessageItem? target = null;
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.TryGetValue(cleanChannel, out var list))
+            {
+                target = list.FirstOrDefault(m => m.id == messageId);
+                if (target is not null && target.isDeleted && !string.IsNullOrWhiteSpace(target.previousMessage))
+                {
+                    if (!acc.isAdmin && !string.Equals(target.senderName, authUser, StringComparison.OrdinalIgnoreCase)) return;
+                    target.message = target.previousMessage;
+                    target.isDeleted = false;
+                    SaveHistoryToDiskLocked();
+                }
+                else
+                {
+                    target = null;
+                }
+            }
+        }
+
+        if (target is not null)
+        {
+            await Clients.All.SendAsync("MessageRestored", cleanChannel, target.id, target.message, target.isEdited);
+        }
+    }
+
+    public async Task SetAcpState(bool isAcp)
     {
         if (!TryGetAuthenticatedAccount(out _, out _)) return;
-        AfkConnections[Context.ConnectionId] = isAfk;
+        AcpConnections[Context.ConnectionId] = isAcp;
         await BroadcastPresenceAsync();
     }
 
@@ -1232,6 +1427,13 @@ public sealed class ChatHub : Hub
     {
         if (!TryGetAuthenticatedAccount(out _, out _)) return;
         SpeakingConnections[Context.ConnectionId] = isSpeaking;
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task SetDeafenedState(bool isDeafened)
+    {
+        if (!TryGetAuthenticatedAccount(out _, out _)) return;
+        DeafenedConnections[Context.ConnectionId] = isDeafened;
         await BroadcastPresenceAsync();
     }
 
@@ -1278,9 +1480,24 @@ public sealed class ChatHub : Hub
     {
         var chatList = ConnectedUsers.Select(kvp =>
         {
-            AfkConnections.TryGetValue(kvp.Key, out var afk);
+            AcpConnections.TryGetValue(kvp.Key, out var acp);
             SpeakingConnections.TryGetValue(kvp.Key, out var spk);
-            return new { connectionId = kvp.Key, name = kvp.Value, isAfk = afk, isSpeaking = spk };
+            DeafenedConnections.TryGetValue(kvp.Key, out var deaf);
+            UserAccounts.TryGetValue(kvp.Value, out var acc);
+            var role = acc is not null ? GetRoleForAccount(acc) : new RoleDefinitionRecord();
+            return new
+            {
+                connectionId = kvp.Key,
+                name = kvp.Value,
+                isAcp = acp,
+                isSpeaking = spk,
+                isDeafened = deaf,
+                roleName = role.name,
+                roleColor = role.color,
+                roleBadge = role.badge,
+                avatarUrl = acc?.avatarUrl ?? "",
+                bio = acc?.bio ?? ""
+            };
         }).ToArray();
 
         await Clients.All.SendAsync("ReceivePresence", chatList, Array.Empty<object>());
