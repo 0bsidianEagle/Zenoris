@@ -1032,7 +1032,7 @@
                 <input id="profUsername" type="text" disabled />
             </div>
             <div class="field-group">
-                <label for="profRole">Rol (Yalnızca AKP Değiştirebilir)</label>
+                <label for="profRole">Rol (Yalnızca ACP Değiştirebilir)</label>
                 <input id="profRole" type="text" disabled />
             </div>
             <div class="field-group">
@@ -1063,7 +1063,7 @@
     <div id="adminModal" class="admin-modal">
         <div class="admin-box">
             <div class="admin-head">
-                <strong>🛡️ AKP — Roller, Oyun Odaları ve Üyelik Paneli</strong>
+                <strong>🛡️ ACP — Roller, Oyun Odaları ve Üyelik Paneli</strong>
                 <div style="display:flex;gap:6px;">
                     <button class="mini-btn" type="button" onclick="requestAdminData()">Yenile</button>
                     <button class="mini-btn danger" type="button" onclick="closeAdminPanel()">Kapat</button>
@@ -1163,7 +1163,7 @@
                         <input id="admRestrictionNote" type="text" />
                     </div>
 
-                    <label class="check-row"><input id="admIsAdmin" type="checkbox" /> Admin Yetkisi (AKP Erişimi Dahil)</label>
+                    <label class="check-row"><input id="admIsAdmin" type="checkbox" /> Admin Yetkisi (ACP Erişimi Dahil)</label>
                     <label class="check-row"><input id="admIsBanned" type="checkbox" /> Kullanıcıyı Yasakla (Ban)</label>
                     <label class="check-row"><input id="admBanIpAlso" type="checkbox" /> Son IP Adresini de Yasakla</label>
                     <label class="check-row"><input id="admMuteChat" type="checkbox" /> Mesaj Gönderme Kısıtı</label>
@@ -1244,8 +1244,8 @@
                 <div class="controls-row">
                     <button id="micBtn" class="icon-btn" type="button" onclick="toggleMute()">🎤 Mik. Açık</button>
                     <button id="speakerBtn" class="icon-btn" type="button" onclick="toggleSpeakerMute()">🔊 Hop. Açık</button>
-                    <button id="acpBtn" class="icon-btn" type="button" onclick="toggleManualAcp()">⏳ ACP</button>
-                    <button id="adminPanelBtn" class="icon-btn admin-btn" type="button" style="display:none;" onclick="openAdminPanel()">🛡️ AKP</button>
+                    <button id="acpBtn" class="icon-btn" type="button" onclick="toggleManualAcp()">⏳ AFK</button>
+                    <button id="adminPanelBtn" class="icon-btn admin-btn" type="button" style="display:none;" onclick="openAdminPanel()">🛡️ ACP</button>
                 </div>
             </div>
         </div>
