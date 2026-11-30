@@ -3067,7 +3067,7 @@
                     inVoiceRoom = true;
                     btn.classList.add("active");
                     btn.textContent = "🔊 Yetkili Odası (Ayrıl)";
-                    badge.textContent = "Sesli Sohbete Bağlısınız: YETKİLİ ODASI (Son 100 Mesaj Gösteriliyor)";
+                    badge.textContent = "Sesli Sohbete Bağlısınız: YETKİLİ ODASI";
                     badge.style.color = "#6ef2a5";
 
                     playJoinSound();
@@ -3076,7 +3076,7 @@
                         await connection.invoke("SendVoiceSignal", "", "join-voice", JSON.stringify({ nick: getNick() }));
                     }
                 } catch (err) {
-                    alert("Mikrofon erişimi alınamadı: " + err.message);
+                    alert("Opps! Mikrofon erişimi alınamadı: " + err.message);
                 }
             } else {
                 forceLeaveVoiceUi();
@@ -3201,11 +3201,11 @@
                 await connection.start();
                 statusEl.textContent = `Sunucuya Bağlısınız (${window.location.host})`;
                 statusEl.style.color = "#38d97c";
-                document.getElementById("authIpInfo").textContent = "Sunucuya bağlandı. Giriş yapın veya onay koduyla kayıt olun.";
+                document.getElementById("authIpInfo").textContent = "✅BAŞARILI! Sunucuya bağlandınız. Şimdi Giriş yapın veya onay koduyla kayıt olun.";
                 await connection.invoke("RequestHistory");
                 await refreshAudioDevices();
             } catch (err) {
-                statusEl.textContent = "Bağlantı Hatası";
+                statusEl.textContent = "❌Bağlantı Hatası";
                 statusEl.style.color = "#ff6b6b";
                 setTimeout(startConnection, 2000);
             }
