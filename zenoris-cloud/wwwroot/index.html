@@ -948,31 +948,31 @@
 
     <div id="authOverlay" class="auth-overlay">
         <div class="auth-card">
-            <h3>Zenoris Özel Topluluk Girişi</h3>
-            <div class="auth-sub" id="authIpInfo">Bağlantı ve IP kontrolü yapılıyor...</div>
+            <h3>Zenoris Giriş Ekranına Hoş Geldin</h3>
+            <div class="auth-sub" id="authIpInfo">Bağlantınız ve IP Kontrolü Yapılıyor...</div>
 
             <div class="auth-tabs">
-                <button id="tabLogin" class="auth-tab active" type="button" onclick="switchAuthTab('login')">Giriş Yap</button>
-                <button id="tabRegister" class="auth-tab" type="button" onclick="switchAuthTab('register')">Kayıt Ol</button>
-                <button id="tabReset" class="auth-tab" type="button" onclick="switchAuthTab('reset')">Şifre Sıfırla</button>
+                <button id="tabLogin" class="auth-tab active" type="button" onclick="switchAuthTab('login')">🚪Giriş Yap</button>
+                <button id="tabRegister" class="auth-tab" type="button" onclick="switchAuthTab('register')">🙍Kayıt Ol</button>
+                <button id="tabReset" class="auth-tab" type="button" onclick="switchAuthTab('reset')">🗝️Şifre Sıfırla</button>
             </div>
 
             <form id="loginForm" onsubmit="submitLogin(event)">
                 <div class="field-group">
-                    <label for="loginUser">Kullanıcı Adı</label>
+                    <label for="loginUser">🙍Kullanıcı Adınız:</label>
                     <input id="loginUser" type="text" required autocomplete="username" />
                 </div>
                 <div class="field-group">
-                    <label for="loginPass">Şifre</label>
+                    <label for="loginPass">🗝️Şifreniz:</label>
                     <input id="loginPass" type="password" required autocomplete="current-password" />
                 </div>
-                <button class="primary-btn" type="submit">Uygulamaya Gir</button>
+                <button class="primary-btn" type="submit">🚪Sisteme Giriş</button>
             </form>
 
             <form id="registerForm" style="display:none;" onsubmit="submitRegister(event)">
                 <div class="field-group">
-                    <label for="regInvite">Onay / Davet Kodu (Zorunlu)</label>
-                    <input id="regInvite" type="text" required placeholder="Örn: ZEN-VIP-2026" />
+                    <label for="regInvite">Davet Kodu (Zorunlu)</label>
+                    <input id="regInvite" type="text" required placeholder="Örn: ZEN-2026" />
                 </div>
                 <div class="field-group">
                     <label for="regUser">Kullanıcı Adı</label>
@@ -1063,7 +1063,7 @@
     <div id="adminModal" class="admin-modal">
         <div class="admin-box">
             <div class="admin-head">
-                <strong>🛡️ ACP — Roller, Oyun Odaları ve Üyelik Paneli</strong>
+                <strong>🛡️ ADMİN KONTROL PANELİNE HOŞ GELDİN</strong>
                 <div style="display:flex;gap:6px;">
                     <button class="mini-btn" type="button" onclick="requestAdminData()">Yenile</button>
                     <button class="mini-btn danger" type="button" onclick="closeAdminPanel()">Kapat</button>
@@ -1077,7 +1077,7 @@
                             <select id="admRoleSelect" onchange="onRoleSelectChange()"></select>
                             <input id="admRoleNameInput" type="text" placeholder="Yeni rol adı (ör: VIP, Mod)" />
                             <input id="admRoleColorInput" type="color" value="#51cf66" title="Rol Rengi" style="width:44px;flex:none;padding:2px;" />
-                            <input id="admRoleBadgeInput" type="text" placeholder="Rozet (ör: 🛡️)" style="max-width:95px;" />
+                            <input id="admRoleBadgeInput" type="text" placeholder="Emoji Simgesi (ör:🛡️)" style="max-width:95px;" />
                             <button id="admDeleteRoleBtn" class="mini-btn danger" type="button" onclick="deleteSelectedRoleFromAdmin()">Rolü Sil</button>
                         </div>
                         <div class="inline-row">
