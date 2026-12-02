@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Zenoris - Ses &amp; Sohbet</title>
     <link rel="icon" type="image/png" href="/zenoris-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/theme.css" />
     <style>
         * {
@@ -13,7 +16,7 @@
 
         body {
             margin: 0;
-            font-family: Segoe UI, Arial, sans-serif;
+            font-family: 'Plus Jakarta Sans', Segoe UI, Arial, sans-serif;
             background: #14171d;
             color: #e6ebf2;
             display: flex;
@@ -962,6 +965,114 @@
                 padding: 7px 8px;
             }
         }
+    
+        .status-modern {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: clamp(10.5px, 0.92vw, 12px);
+            font-weight: 600;
+            color: #38d97c;
+            background: rgba(56, 217, 124, 0.08);
+            border: 1px solid rgba(56, 217, 124, 0.25);
+            padding: 3px 8px;
+            border-radius: 999px;
+            margin-top: 4px;
+        }
+
+        .status-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #38d97c;
+            box-shadow: 0 0 8px #38d97c;
+            flex-shrink: 0;
+        }
+
+        .profile-strip-btn {
+            border: 1px solid #334155;
+            background: linear-gradient(135deg, #1b2432 0%, #141b26 100%);
+            color: #e2e8f0;
+            border-radius: 999px;
+            padding: 3px 9px;
+            font-size: 10.5px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: border-color 0.15s ease, transform 0.12s ease;
+        }
+
+        .profile-strip-btn:hover {
+            border-color: #38d97c;
+            transform: translateY(-1px);
+        }
+
+        .channel-desc-bar {
+            padding: 5px clamp(8px, 1.2vw, 14px);
+            background: rgba(23, 29, 39, 0.78);
+            border-bottom: 1px solid #1f2734;
+            font-size: 11.5px;
+            color: #9fb0c7;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .welcome-card {
+            background: linear-gradient(135deg, rgba(47, 111, 237, 0.14) 0%, rgba(56, 217, 124, 0.09) 100%);
+            border: 1px solid rgba(124, 192, 255, 0.25);
+            border-radius: 10px;
+            padding: 12px 14px;
+            margin-bottom: 4px;
+        }
+
+        .welcome-card-title {
+            font-weight: 700;
+            font-size: 13.5px;
+            color: #eef5ff;
+            margin-bottom: 4px;
+        }
+
+        .welcome-card-sub {
+            font-size: 12px;
+            color: #b7c6da;
+            line-height: 1.45;
+        }
+
+        .pref-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+            gap: 6px;
+            margin-top: 6px;
+            max-height: 130px;
+            overflow-y: auto;
+            padding: 6px;
+            background: #10141b;
+            border: 1px solid #252e3e;
+            border-radius: 7px;
+        }
+
+        .pref-chip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 8px;
+            border-radius: 6px;
+            background: #171d27;
+            border: 1px solid #273142;
+            font-size: 11.5px;
+            color: #dce5f2;
+            cursor: pointer;
+        }
+
+        .order-input {
+            width: 54px !important;
+            flex: none !important;
+            text-align: center;
+            padding: 4px 6px !important;
+            font-weight: 700;
+        }
+
     </style>
 </head>
 <body>
@@ -988,7 +1099,17 @@
                     <label for="loginPass">🗝️Şifreniz:</label>
                     <input id="loginPass" type="password" required autocomplete="current-password" />
                 </div>
-                <button class="primary-btn" type="submit">🚪Sisteme Giriş</button>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                    <label class="check-row" style="cursor:pointer;">
+                        <input id="rememberMeCheck" type="checkbox" checked />
+                        <span id="lblRememberMe">Beni Hatırla (Otomatik Giriş)</span>
+                    </label>
+                    <select id="authLangSelect" onchange="setLanguage(this.value, true)" style="padding:4px 8px;border-radius:6px;border:1px solid #2b3444;background:#10141b;color:#fff;font-size:11.5px;">
+                        <option value="tr">🇹🇷 Türkçe</option>
+                        <option value="en">🇬🇧 English</option>
+                    </select>
+                </div>
+                <button id="btnLoginSubmit" class="primary-btn" type="submit">🚪Sisteme Giriş</button>
             </form>
 
             <form id="registerForm" style="display:none;" onsubmit="submitRegister(event)">
@@ -1040,6 +1161,38 @@
             </form>
 
             <div id="authFeedback" class="auth-feedback"></div>
+        </div>
+    </div>
+
+    
+    <div id="onboardingModal" class="admin-modal">
+        <div class="auth-card" style="width:min(540px,100%);">
+            <div class="admin-head" style="padding:0 0 10px 0;margin-bottom:10px;">
+                <strong id="onboardTitle">🌟 Hoş Geldin &amp; Tercihler</strong>
+                <button class="mini-btn danger" type="button" onclick="closeOnboardingModal()">Kapat</button>
+            </div>
+            <div id="onboardSub" class="auth-sub">Dilini seç, ilgilendiğin rolleri işaretle ve hangi odalardan bildirim almak istediğini belirle.</div>
+
+            <div class="field-group">
+                <label id="lblOnboardLang" for="onboardLangSelect">🌐 Site Dili (Kalıcı)</label>
+                <select id="onboardLangSelect" onchange="setLanguage(this.value, true)">
+                    <option value="tr">Türkçe</option>
+                    <option value="en">English</option>
+                </select>
+            </div>
+
+            <div class="field-group">
+                <label id="lblOnboardRoles">🎭 Bildirim &amp; İlgi Rolleri (Birden Fazla Seçilebilir)</label>
+                <div id="onboardRolesBox" class="pref-grid"></div>
+            </div>
+
+            <div class="field-group">
+                <label id="lblOnboardChannels">🔔 Bildirim Alınacak Odalar</label>
+                <div id="onboardChannelsBox" class="pref-grid"></div>
+            </div>
+
+            <button id="btnSavePreferences" class="primary-btn" type="button" onclick="saveUserPreferences()">Tercihleri Kaydet</button>
+            <div id="onboardFeedback" class="auth-feedback ok"></div>
         </div>
     </div>
 
@@ -1109,9 +1262,16 @@
                         </div>
                         <div style="margin-top:6px;color:#9aa7ba;">Yazı Yazabileceği Odalar (Yeni açılan odalar işaretlenmezse normal üyeler yazamaz):</div>
                         <div id="admRoleChannelsChecklist" class="role-channels-grid"></div>
+                        <div style="margin-top:8px;color:#9aa7ba;">Bu Rolün <strong>Görebileceği</strong> Odalar (İşaretlenmeyen odalar gizlenir; özel odalar varsayılan olarak sadece Admin içindir):</div>
+                        <div id="admRoleViewChannelsChecklist" class="role-channels-grid"></div>
                         <div class="inline-row">
                             <button class="mini-btn friend" type="button" onclick="saveRoleFromAdmin()">Rol Ayarlarını Kaydet &amp; Uygula</button>
                         </div>
+                    </div>
+
+                    <div class="admin-card">
+                        <strong>🔢 Oda Sıralama &amp; Görünürlük (Numara Ver veya Yukarı/Aşağı Taşı)</strong>
+                        <div id="admChannelOrderList" class="presence-list" style="padding:8px 0 0 0;max-height:175px;overflow-y:auto;"></div>
                     </div>
 
                     <div class="admin-card">
@@ -1202,7 +1362,10 @@
         <div>
             <div class="brand">
                 <img src="/zenoris-logo.png" alt="Zenoris - Ses &amp; Sohbet" class="brand-logo" />
-                <div id="connStatus" class="status">Bağlanıyor...</div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                    <div id="connStatus" class="status-modern"><span class="status-dot"></span><span>Bağlanıyor...</span></div>
+                    <button id="openPrefsTopBtn" class="profile-strip-btn" type="button" onclick="openOnboardingModal()">🌐 Tercihler</button>
+                </div>
             </div>
 
             <div class="section-title">KANALLAR &amp; OYUN ODALARI</div>
@@ -1278,6 +1441,10 @@
             <strong id="activeChannelTitle"># genel</strong>
             <span id="voiceBadge" style="font-size:12px;color:#9aa6b8;">Yetkili Ses Kanalına Bağlı Değilsin (Son 100 Yazılı Mesaj)</span>
         </header>
+        <div id="channelDescBar" class="channel-desc-bar">
+            <span id="channelDescText">Genel sohbet ve karşılama kanalı.</span>
+            <button id="channelNotifyQuickBtn" class="mini-btn" type="button" onclick="toggleCurrentChannelNotify()">🔔 Bildirim: Açık</button>
+        </div>
 
         <div id="restrictionBanner" class="restriction-banner"></div>
         <div id="messagesList" class="messages"></div>
@@ -1318,13 +1485,146 @@
         const MAX_MESSAGES = 100;
         const ACP_TIMEOUT_MS = 3 * 60 * 1000;
         const hubUrl = `${window.location.origin}/chathub`;
+
+        const ADMIN_ONLY_DEFAULT_CHANNELS = [
+            "🛡️ admin-odası",
+            "🌐 türkçe-ingilizce",
+            "📥📤 gelen-giden",
+            "📢 duyurular",
+            "📥 indirme-alanı",
+            "✨ yenilikler",
+            "🛠️ geri-bildirim-destek"
+        ];
+
+        const DEFAULT_CHANNELS = [
+            "genel",
+            "🛡️ admin-odası",
+            "🌐 türkçe-ingilizce",
+            "📥📤 gelen-giden",
+            "📢 duyurular",
+            "📥 indirme-alanı",
+            "✨ yenilikler",
+            "🛠️ geri-bildirim-destek"
+        ];
+
+        const CHANNEL_DESCRIPTIONS = {
+            "genel": {
+                tr: "Hoş geldin! Sunucu sohbetine katılabilir ve toplulukla buluşabilirsin.",
+                en: "Welcome! Join the server chat and connect with the community."
+            },
+            "🛡️ admin-odası": {
+                tr: "Yalnızca yöneticilere özel yönetim ve koordinasyon odası.",
+                en: "Restricted management and coordination room for admins only."
+            },
+            "🌐 türkçe-ingilizce": {
+                tr: "Türkçe ve İngilizce dil desteği, çeviri ve çok dilli iletişim alanı.",
+                en: "Turkish & English language hub, translation, and bilingual chat."
+            },
+            "📥📤 gelen-giden": {
+                tr: "Sunucuya katılan ve ayrılan üyelerin kayıt ve bildirim odası.",
+                en: "Log and notification room for members joining or leaving the server."
+            },
+            "📢 duyurular": {
+                tr: "Önemli sunucu duyuruları ve resmi bilgilendirmeler.",
+                en: "Important server announcements and official notices."
+            },
+            "📥 indirme-alanı": {
+                tr: "Güncel istemci, yama ve dosya indirme bağlantıları.",
+                en: "Latest client, patch, and file download links."
+            },
+            "✨ yenilikler": {
+                tr: "Yeni eklenen özellikler, iyileştirmeler ve sürüm notları.",
+                en: "Newly added features, improvements, and release notes."
+            },
+            "🛠️ geri-bildirim-destek": {
+                tr: "Hata bildirimleri, öneriler ve destek talepleri.",
+                en: "Bug reports, feature requests, and support tickets."
+            }
+        };
+
+        const AVAILABLE_INTEREST_ROLES = [
+            { id: "oyuncu", tr: "🎮 Oyuncu", en: "🎮 Gamer" },
+            { id: "sohbet", tr: "💬 Sohbetsever", en: "💬 Social" },
+            { id: "rehber", tr: "📚 Rehber / Yardım", en: "📚 Helper / Guide" },
+            { id: "etkinlik", tr: "🎉 Etkinlikçi", en: "🎉 Event Member" },
+            { id: "teknik", tr: "⚙️ Teknik / Test", en: "⚙️ Tech / Tester" }
+        ];
+
+        const I18N = {
+            tr: {
+                connected: "Gerçek Zamanlı Bağlantı Aktif",
+                connError: "Bağlantı Hatası",
+                welcomeCardTitle: "👋 Zenoris'e Hoş Geldin!",
+                welcomeCardBody: "Burada yeni insanlarla sohbet edebilir, güncel duyuru ve yenilikleri takip edebilir veya sağ üstteki Tercihler butonundan dil, rol ve oda bildirimlerini özelleştirebilirsin.",
+                rememberMe: "Beni Hatırla (Otomatik Giriş)",
+                loginBtn: "🚪Sisteme Giriş",
+                notLoggedIn: "Giriş yapılmadı",
+                logoutBtn: "Çıkış",
+                profileBtn: "Profil",
+                prefsBtn: "🌐 Tercihler",
+                voiceJoin: "🔊 Yetkili Odası (Katıl)",
+                voiceLeave: "🔊 Yetkili Odası (Ayrıl)",
+                voiceLocked: "🔒 Yetkili Odası (Yetki Gerekli)",
+                voiceBadgeDisconnected: "Yetkili Ses Kanalına Bağlı Değilsin (Son 100 Yazılı Mesaj)",
+                voiceBadgeConnected: "Sesli Sohbete Bağlısınız: YETKİLİ ODASI (Son 100 Mesaj Gösteriliyor)",
+                msgPlaceholderDefault: (ch) => `#${ch} kanalına mesaj yaz...`,
+                msgPlaceholderLogin: "Giriş yapın...",
+                msgPlaceholderMuted: "Mesaj gönderme yetkiniz kısıtlandı...",
+                msgPlaceholderLocked: (ch) => `#${ch} odasına yalnızca yetkili roller yazı yazabilir.`,
+                onboardTitle: "🌟 Hoş Geldin & Tercihler",
+                onboardSub: "Dilini seç, ilgilendiğin rolleri işaretle ve hangi odalardan bildirim almak istediğini belirle.",
+                onboardLang: "🌐 Site Dili (Kalıcı)",
+                onboardRoles: "🎭 Bildirim & İlgi Rolleri (Birden Fazla Seçilebilir)",
+                onboardChannels: "🔔 Bildirim Alınacak Odalar",
+                savePrefs: "Tercihleri Kaydet",
+                prefsSaved: "✓ Tercihleriniz kaydedildi ve uygulandı.",
+                notifyOn: "🔔 Bildirim: Açık",
+                notifyOff: "🔕 Bildirim: Kapalı"
+            },
+            en: {
+                connected: "Real-Time Connection Active",
+                connError: "Connection Error",
+                welcomeCardTitle: "👋 Welcome to Zenoris!",
+                welcomeCardBody: "Chat with the community, check announcements and updates, or customize your language, roles, and room notifications from Preferences.",
+                rememberMe: "Remember Me (Auto Login)",
+                loginBtn: "🚪Sign In",
+                notLoggedIn: "Not signed in",
+                logoutBtn: "Logout",
+                profileBtn: "Profile",
+                prefsBtn: "🌐 Preferences",
+                voiceJoin: "🔊 Staff Room (Join)",
+                voiceLeave: "🔊 Staff Room (Leave)",
+                voiceLocked: "🔒 Staff Room (Permission Required)",
+                voiceBadgeDisconnected: "Not Connected to Staff Voice Channel (Last 100 Messages)",
+                voiceBadgeConnected: "Connected to Voice Chat: STAFF ROOM (Showing Last 100 Messages)",
+                msgPlaceholderDefault: (ch) => `Message #${ch}...`,
+                msgPlaceholderLogin: "Please sign in...",
+                msgPlaceholderMuted: "Messaging is restricted on your account...",
+                msgPlaceholderLocked: (ch) => `Only authorized roles can post in #${ch}.`,
+                onboardTitle: "🌟 Welcome & Preferences",
+                onboardSub: "Choose your language, select multiple roles, and pick which rooms send you notifications.",
+                onboardLang: "🌐 Site Language (Persistent)",
+                onboardRoles: "🎭 Notification & Interest Roles (Multi-select)",
+                onboardChannels: "🔔 Rooms for Notifications",
+                savePrefs: "Save Preferences",
+                prefsSaved: "✓ Your preferences have been saved and applied.",
+                notifyOn: "🔔 Notify: On",
+                notifyOff: "🔕 Notify: Off"
+            }
+        };
+
+        let currentLang = localStorage.getItem("zenoris_lang") === "en" ? "en" : "tr";
+        let userSelectedRoles = loadStoredList("zenoris_user_roles");
+        let notifyChannels = loadStoredJsonObj("zenoris_notify_channels", {});
+
         let activeChannel = "genel";
-        let orderedChannels = ["genel", "sohbet-odası"];
+        let orderedChannels = loadChannelOrder();
         let latestChatUsers = [];
         let latestVoiceUsers = [];
         let isLocalAcp = false;
         let speakerMuted = false;
         let lastActivityTime = Date.now();
+        let isConnectionHealthy = false;
 
         let currentAccount = {
             loggedIn: false,
@@ -1337,7 +1637,8 @@
             roleColor: "#7cc0ff",
             roleBadge: "",
             writeAllChannels: false,
-            allowedWriteChannels: ["genel", "sohbet-odası"],
+            allowedWriteChannels: ["genel"],
+            allowedViewChannels: null,
             canVoice: false,
             isAdmin: false,
             muteChat: false,
@@ -1351,15 +1652,215 @@
         let adminRolesCache = [];
         let selectedAdminUsername = "";
 
-        const channelHistory = {
-            "genel": [],
-            "sohbet-odası": []
-        };
+        const channelHistory = {};
+        const unreadCounts = {};
 
-        const unreadCounts = {
-            "genel": 0,
-            "sohbet-odası": 0
-        };
+        function ensureChannelMaps(chList) {
+            chList.forEach(ch => {
+                if (!channelHistory[ch]) channelHistory[ch] = [];
+                if (unreadCounts[ch] === undefined) unreadCounts[ch] = 0;
+                if (notifyChannels[ch] === undefined) notifyChannels[ch] = true;
+            });
+        }
+
+        function loadChannelOrder() {
+            try {
+                const raw = localStorage.getItem("zenoris_channel_order");
+                const parsed = raw ? JSON.parse(raw) : null;
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    const cleaned = parsed.filter(c => c !== "sohbet-odası");
+                    DEFAULT_CHANNELS.forEach(dc => {
+                        if (!cleaned.includes(dc)) cleaned.push(dc);
+                    });
+                    return cleaned;
+                }
+            } catch (e) {}
+            return DEFAULT_CHANNELS.slice();
+        }
+
+        function saveChannelOrder() {
+            try {
+                localStorage.setItem("zenoris_channel_order", JSON.stringify(orderedChannels));
+            } catch (e) {}
+        }
+
+        function loadStoredJsonObj(key, fallback) {
+            try {
+                const raw = localStorage.getItem(key);
+                const parsed = raw ? JSON.parse(raw) : fallback;
+                return parsed && typeof parsed === "object" ? parsed : fallback;
+            } catch (e) {
+                return fallback;
+            }
+        }
+
+        function savePreferencesStorage() {
+            try {
+                localStorage.setItem("zenoris_lang", currentLang);
+                localStorage.setItem("zenoris_user_roles", JSON.stringify(userSelectedRoles));
+                localStorage.setItem("zenoris_notify_channels", JSON.stringify(notifyChannels));
+            } catch (e) {}
+        }
+
+        function saveRememberedSession(username, password, remember) {
+            try {
+                if (remember && username) {
+                    localStorage.setItem("zenoris_remember_session", JSON.stringify({
+                        username,
+                        password: password || "",
+                        remember: true
+                    }));
+                } else {
+                    localStorage.removeItem("zenoris_remember_session");
+                }
+            } catch (e) {}
+        }
+
+        function getRememberedSession() {
+            try {
+                const raw = localStorage.getItem("zenoris_remember_session");
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                return parsed && parsed.remember && parsed.username ? parsed : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function canViewChannel(channelName) {
+            if (!channelName || channelName === "sohbet-odası") return false;
+            if (!currentAccount.loggedIn) return channelName === "genel";
+            if (currentAccount.isAdmin) return true;
+
+            const isRestrictedDefault = ADMIN_ONLY_DEFAULT_CHANNELS.includes(channelName);
+            const allowedView = Array.isArray(currentAccount.allowedViewChannels) ? currentAccount.allowedViewChannels : null;
+
+            if (allowedView && allowedView.length > 0) {
+                return allowedView.some(c => String(c).toLowerCase() === String(channelName).toLowerCase());
+            }
+            return !isRestrictedDefault;
+        }
+
+        function getVisibleChannels() {
+            return orderedChannels.filter(ch => canViewChannel(ch));
+        }
+
+        function isChannelNotifyEnabled(channelName) {
+            if (notifyChannels[channelName] === false) return false;
+            return true;
+        }
+
+        function toggleCurrentChannelNotify() {
+            const current = isChannelNotifyEnabled(activeChannel);
+            notifyChannels[activeChannel] = !current;
+            savePreferencesStorage();
+            updateChannelHeaderUi();
+        }
+
+        function setLanguage(lang, persist = true) {
+            currentLang = lang === "en" ? "en" : "tr";
+            if (persist) savePreferencesStorage();
+
+            const authSel = document.getElementById("authLangSelect");
+            const onbSel = document.getElementById("onboardLangSelect");
+            if (authSel) authSel.value = currentLang;
+            if (onbSel) onbSel.value = currentLang;
+
+            const t = I18N[currentLang];
+            const remLbl = document.getElementById("lblRememberMe");
+            const loginBtn = document.getElementById("btnLoginSubmit");
+            const prefsTopBtn = document.getElementById("openPrefsTopBtn");
+            const profBtn = document.getElementById("profileOpenBtn");
+            const onboardTitle = document.getElementById("onboardTitle");
+            const onboardSub = document.getElementById("onboardSub");
+            const lblOnbLang = document.getElementById("lblOnboardLang");
+            const lblOnbRoles = document.getElementById("lblOnboardRoles");
+            const lblOnbCh = document.getElementById("lblOnboardChannels");
+            const savePrefsBtn = document.getElementById("btnSavePreferences");
+
+            if (remLbl) remLbl.textContent = t.rememberMe;
+            if (loginBtn) loginBtn.textContent = t.loginBtn;
+            if (prefsTopBtn) prefsTopBtn.textContent = t.prefsBtn;
+            if (profBtn) profBtn.textContent = t.profileBtn;
+            if (onboardTitle) onboardTitle.textContent = t.onboardTitle;
+            if (onboardSub) onboardSub.textContent = t.onboardSub;
+            if (lblOnbLang) lblOnbLang.textContent = t.onboardLang;
+            if (lblOnbRoles) lblOnbRoles.textContent = t.onboardRoles;
+            if (lblOnbCh) lblOnbCh.textContent = t.onboardChannels;
+            if (savePrefsBtn) savePrefsBtn.textContent = t.savePrefs;
+
+            updateConnectionStatusUi(isConnectionHealthy);
+            renderOnboardingForm();
+            applyAccountUiState();
+            updateChannelHeaderUi();
+            renderMessages(false);
+        }
+
+        function updateConnectionStatusUi(connected) {
+            isConnectionHealthy = Boolean(connected);
+            const statusEl = document.getElementById("connStatus");
+            if (!statusEl) return;
+            const t = I18N[currentLang];
+            if (connected) {
+                statusEl.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(t.connected)}</span>`;
+                statusEl.style.color = "#38d97c";
+            } else {
+                statusEl.innerHTML = `<span class="status-dot" style="background:#ff6b6b;box-shadow:0 0 8px #ff6b6b;"></span><span>${escapeHtml(t.connError)}</span>`;
+                statusEl.style.color = "#ff9aa7";
+            }
+        }
+
+        function openOnboardingModal() {
+            renderOnboardingForm();
+            document.getElementById("onboardFeedback").textContent = "";
+            document.getElementById("onboardingModal").classList.add("open");
+        }
+
+        function closeOnboardingModal() {
+            document.getElementById("onboardingModal").classList.remove("open");
+        }
+
+        function renderOnboardingForm() {
+            const rolesBox = document.getElementById("onboardRolesBox");
+            const chBox = document.getElementById("onboardChannelsBox");
+            if (!rolesBox || !chBox) return;
+
+            rolesBox.innerHTML = AVAILABLE_INTEREST_ROLES.map(r => {
+                const label = currentLang === "en" ? r.en : r.tr;
+                const checked = userSelectedRoles.includes(r.id) ? "checked" : "";
+                return `<label class="pref-chip">
+                    <input type="checkbox" value="${escapeHtml(r.id)}" ${checked} />
+                    <span>${escapeHtml(label)}</span>
+                </label>`;
+            }).join("");
+
+            const visible = getVisibleChannels();
+            chBox.innerHTML = visible.map(ch => {
+                const checked = isChannelNotifyEnabled(ch) ? "checked" : "";
+                return `<label class="pref-chip">
+                    <input type="checkbox" value="${escapeHtml(ch)}" ${checked} />
+                    <span>#${escapeHtml(ch)}</span>
+                </label>`;
+            }).join("");
+        }
+
+        function saveUserPreferences() {
+            const selectedLang = document.getElementById("onboardLangSelect").value;
+            const checkedRoles = Array.from(document.querySelectorAll("#onboardRolesBox input[type='checkbox']:checked")).map(i => i.value);
+            const checkedNotifyCh = new Set(Array.from(document.querySelectorAll("#onboardChannelsBox input[type='checkbox']:checked")).map(i => i.value));
+
+            userSelectedRoles = checkedRoles;
+            getVisibleChannels().forEach(ch => {
+                notifyChannels[ch] = checkedNotifyCh.has(ch);
+            });
+
+            savePreferencesStorage();
+            setLanguage(selectedLang, true);
+            document.getElementById("onboardFeedback").textContent = I18N[currentLang].prefsSaved;
+            setTimeout(() => closeOnboardingModal(), 650);
+        }
+
+        ensureChannelMaps(orderedChannels);
 
         let friends = loadStoredList("zenoris_friends");
         let blockedUsers = loadStoredList("zenoris_blocked");
@@ -1392,8 +1893,14 @@
         }
 
         function canWriteInChannel(channelName) {
+            if (!canViewChannel(channelName)) return false;
             if (!currentAccount.loggedIn || currentAccount.muteChat) return false;
-            if (currentAccount.isAdmin || currentAccount.writeAllChannels) return true;
+            if (currentAccount.isAdmin) return true;
+            if (ADMIN_ONLY_DEFAULT_CHANNELS.includes(channelName)) {
+                const allowed = Array.isArray(currentAccount.allowedWriteChannels) ? currentAccount.allowedWriteChannels : [];
+                return allowed.some(c => String(c).toLowerCase() === String(channelName || "").toLowerCase());
+            }
+            if (currentAccount.writeAllChannels) return true;
             const allowed = Array.isArray(currentAccount.allowedWriteChannels) ? currentAccount.allowedWriteChannels : [];
             return allowed.some(c => String(c).toLowerCase() === String(channelName || "").toLowerCase());
         }
@@ -1418,11 +1925,13 @@
         async function submitLogin(e) {
             e.preventDefault();
             if (connection.state !== signalR.HubConnectionState.Connected) {
-                setAuthFeedback("Sunucuya henüz bağlanılmadı.");
+                setAuthFeedback(currentLang === "en" ? "Not connected to server yet." : "Sunucuya henüz bağlanılmadı.");
                 return;
             }
             const u = document.getElementById("loginUser").value.trim();
             const p = document.getElementById("loginPass").value;
+            const remember = Boolean(document.getElementById("rememberMeCheck") && document.getElementById("rememberMeCheck").checked);
+            saveRememberedSession(u, p, remember);
             await connection.invoke("LoginAccount", u, p);
         }
 
@@ -1515,26 +2024,52 @@
 
         function renderChannelButtons() {
             const box = document.getElementById("channelButtonsContainer");
-            box.innerHTML = orderedChannels.map(ch => {
+            const visibleChannels = getVisibleChannels();
+            if (!visibleChannels.includes(activeChannel)) {
+                activeChannel = visibleChannels[0] || "genel";
+            }
+
+            box.innerHTML = visibleChannels.map(ch => {
                 const isActive = ch === activeChannel ? "active" : "";
                 const writable = canWriteInChannel(ch);
                 const roClass = (currentAccount.loggedIn && !writable) ? "read-only" : "";
                 const lockIcon = (currentAccount.loggedIn && !writable) ? " 🔒" : "";
                 const cnt = unreadCounts[ch] || 0;
-                const badgeClass = (cnt > 0 && ch !== activeChannel) ? "unread-badge has-unread" : "unread-badge";
+                const badgeClass = (cnt > 0 && ch !== activeChannel && isChannelNotifyEnabled(ch)) ? "unread-badge has-unread" : "unread-badge";
                 const badgeText = cnt > 99 ? "99+" : String(cnt);
                 return `<button class="channel-btn ${isActive} ${roClass}" data-channel="${escapeHtml(ch)}" onclick="selectChannel('${escapeJsAttr(ch)}', this)">
-                    <span># ${escapeHtml(ch)}${lockIcon}</span>
+                    <span>${escapeHtml(ch)}${lockIcon}</span>
                     <span id="unread-${escapeHtml(ch)}" class="${badgeClass}">${badgeText}</span>
                 </button>`;
             }).join("");
+
+            updateChannelHeaderUi();
+        }
+
+        function updateChannelHeaderUi() {
+            const titleEl = document.getElementById("activeChannelTitle");
+            const descEl = document.getElementById("channelDescText");
+            const notifBtn = document.getElementById("channelNotifyQuickBtn");
+            const t = I18N[currentLang];
+
+            if (titleEl) titleEl.textContent = activeChannel;
+            if (descEl) {
+                const info = CHANNEL_DESCRIPTIONS[activeChannel];
+                descEl.textContent = info
+                    ? (currentLang === "en" ? info.en : info.tr)
+                    : (currentLang === "en" ? `${activeChannel} channel.` : `${activeChannel} kanalı.`);
+            }
+            if (notifBtn) {
+                const enabled = isChannelNotifyEnabled(activeChannel);
+                notifBtn.textContent = enabled ? t.notifyOn : t.notifyOff;
+            }
         }
 
         function renderAdminChannelsList() {
             const box = document.getElementById("admChannelsList");
             if (!box) return;
             box.innerHTML = orderedChannels.map(ch => {
-                const isDefault = ch === "genel" || ch === "sohbet-odası";
+                const isDefault = ch === "genel";
                 const clearBtn = `<button class="mini-btn" type="button" onclick="clearChannelHistoryFromAdmin('${escapeJsAttr(ch)}')">Geçmişi Sıfırla</button>`;
                 const actions = isDefault
                     ? `<div class="mini-actions">${clearBtn}<span style="color:#7e8a9c;align-self:center;margin-left:4px;">Sabit</span></div>`
@@ -1544,10 +2079,62 @@
                         <button class="mini-btn danger" type="button" onclick="deleteChannelFromAdmin('${escapeJsAttr(ch)}')">Sil</button>
                        </div>`;
                 return `<div class="presence-row">
-                    <div class="presence-left"><strong># ${escapeHtml(ch)}</strong></div>
+                    <div class="presence-left"><strong>${escapeHtml(ch)}</strong></div>
                     ${actions}
                 </div>`;
             }).join("");
+
+            renderAdminChannelOrderList();
+        }
+
+        function renderAdminChannelOrderList() {
+            const orderBox = document.getElementById("admChannelOrderList");
+            if (!orderBox) return;
+
+            orderBox.innerHTML = orderedChannels.map((ch, idx) => `
+                <div class="presence-row">
+                    <div class="presence-left">
+                        <input type="number" min="1" max="${orderedChannels.length}" value="${idx + 1}" class="order-input"
+                               onchange="setChannelRank('${escapeJsAttr(ch)}', this.value)" title="Sıra Numarası" />
+                        <strong>${escapeHtml(ch)}</strong>
+                    </div>
+                    <div class="mini-actions">
+                        <button class="mini-btn" type="button" onclick="moveChannelStep('${escapeJsAttr(ch)}', -1)">▲</button>
+                        <button class="mini-btn" type="button" onclick="moveChannelStep('${escapeJsAttr(ch)}', 1)">▼</button>
+                    </div>
+                </div>
+            `).join("");
+        }
+
+        function moveChannelStep(channelName, delta) {
+            const idx = orderedChannels.indexOf(channelName);
+            if (idx < 0) return;
+            const targetIdx = idx + delta;
+            if (targetIdx < 0 || targetIdx >= orderedChannels.length) return;
+            const copy = orderedChannels.slice();
+            const [item] = copy.splice(idx, 1);
+            copy.splice(targetIdx, 0, item);
+            orderedChannels = copy;
+            saveChannelOrder();
+            renderChannelButtons();
+            renderAdminChannelsList();
+            renderRoleChannelsChecklist();
+        }
+
+        function setChannelRank(channelName, rankStr) {
+            const idx = orderedChannels.indexOf(channelName);
+            if (idx < 0) return;
+            let desired = parseInt(rankStr, 10);
+            if (Number.isNaN(desired)) return;
+            desired = Math.max(1, Math.min(orderedChannels.length, desired));
+            const copy = orderedChannels.slice();
+            const [item] = copy.splice(idx, 1);
+            copy.splice(desired - 1, 0, item);
+            orderedChannels = copy;
+            saveChannelOrder();
+            renderChannelButtons();
+            renderAdminChannelsList();
+            renderRoleChannelsChecklist();
         }
 
         function renderRoleControls() {
@@ -1590,26 +2177,47 @@
             const isProtectedRole = roleName === "Admin" || roleName === "Uye";
             document.getElementById("admDeleteRoleBtn").disabled = !roleObj || isProtectedRole;
 
-            renderRoleChannelsChecklist(roleObj ? (roleObj.allowedWriteChannels || []) : []);
+            const defaultViewList = roleName === "Admin"
+                ? orderedChannels.slice()
+                : (Array.isArray(roleObj && roleObj.allowedViewChannels) && roleObj.allowedViewChannels.length > 0
+                    ? roleObj.allowedViewChannels
+                    : orderedChannels.filter(c => !ADMIN_ONLY_DEFAULT_CHANNELS.includes(c)));
+
+            renderRoleChannelsChecklist(roleObj ? (roleObj.allowedWriteChannels || []) : [], defaultViewList);
         }
 
-        function renderRoleChannelsChecklist(checkedList = null) {
-            const box = document.getElementById("admRoleChannelsChecklist");
-            if (!box) return;
+        function renderRoleChannelsChecklist(checkedWriteList = null, checkedViewList = null) {
+            const writeBox = document.getElementById("admRoleChannelsChecklist");
+            const viewBox = document.getElementById("admRoleViewChannelsChecklist");
+            if (!writeBox) return;
 
             const writeAll = document.getElementById("admRoleWriteAll").checked;
-            let activeAllowed = checkedList;
-            if (!activeAllowed) {
-                activeAllowed = Array.from(box.querySelectorAll("input[type='checkbox']:checked")).map(cb => cb.value);
+            let activeWrite = checkedWriteList;
+            if (!activeWrite) {
+                activeWrite = Array.from(writeBox.querySelectorAll("input[type='checkbox']:checked")).map(cb => cb.value);
             }
 
-            box.innerHTML = orderedChannels.map(ch => {
-                const isChecked = writeAll || activeAllowed.some(x => String(x).toLowerCase() === ch.toLowerCase());
+            writeBox.innerHTML = orderedChannels.map(ch => {
+                const isChecked = writeAll || activeWrite.some(x => String(x).toLowerCase() === ch.toLowerCase());
                 return `<label class="role-ch-chip">
                     <input type="checkbox" value="${escapeHtml(ch)}" ${isChecked ? "checked" : ""} ${writeAll ? "disabled" : ""} />
-                    <span>#${escapeHtml(ch)}</span>
+                    <span>${escapeHtml(ch)}</span>
                 </label>`;
             }).join("");
+
+            if (viewBox) {
+                let activeView = checkedViewList;
+                if (!activeView) {
+                    activeView = Array.from(viewBox.querySelectorAll("input[type='checkbox']:checked")).map(cb => cb.value);
+                }
+                viewBox.innerHTML = orderedChannels.map(ch => {
+                    const isChecked = activeView.some(x => String(x).toLowerCase() === ch.toLowerCase());
+                    return `<label class="role-ch-chip">
+                        <input type="checkbox" value="${escapeHtml(ch)}" ${isChecked ? "checked" : ""} />
+                        <span>${escapeHtml(ch)}</span>
+                    </label>`;
+                }).join("");
+            }
         }
 
         async function saveRoleFromAdmin() {
@@ -1627,9 +2235,20 @@
                 ? orderedChannels.slice()
                 : Array.from(document.querySelectorAll("#admRoleChannelsChecklist input[type='checkbox']:checked")).map(cb => cb.value);
 
-            await connection.invoke("AdminSaveRole", targetRole, roleColor, roleBadge, writeAll, allowedChannels, canVoice, setDefault);
+            const viewChecks = Array.from(document.querySelectorAll("#admRoleViewChannelsChecklist input[type='checkbox']:checked")).map(cb => cb.value);
+            if (!viewChecks.includes("genel")) viewChecks.unshift("genel");
+
+            currentAccount.allowedViewChannels = viewChecks;
+
+            try {
+                await connection.invoke("AdminSaveRoleWithView", targetRole, roleColor, roleBadge, writeAll, allowedChannels, canVoice, setDefault, viewChecks);
+            } catch (e) {
+                await connection.invoke("AdminSaveRole", targetRole, roleColor, roleBadge, writeAll, allowedChannels, canVoice, setDefault);
+            }
+
             document.getElementById("admRoleNameInput").value = "";
-            document.getElementById("admFeedback").textContent = `✓ "${targetRole}" rolü kaydedildi ve tüm üyelere uygulandı.`;
+            document.getElementById("admFeedback").textContent = `✓ "${targetRole}" rolü (görünürlük ve yazma yetkileri) kaydedildi.`;
+            renderChannelButtons();
         }
 
         async function deleteSelectedRoleFromAdmin() {
@@ -1644,10 +2263,10 @@
 
         async function clearChannelHistoryFromAdmin(channelName) {
             if (!currentAccount.isAdmin || connection.state !== signalR.HubConnectionState.Connected) return;
-            const ok = confirm(`"# ${channelName}" odasındaki tüm mesaj geçmişini sıfırlamak istediğinize emin misiniz?`);
+            const ok = confirm(`"${channelName}" odasındaki tüm mesaj geçmişini sıfırlamak istediğinize emin misiniz?`);
             if (!ok) return;
             await connection.invoke("AdminClearChannelHistory", channelName);
-            document.getElementById("admFeedback").textContent = `✓ "# ${channelName}" odasının mesaj geçmişi sıfırlandı.`;
+            document.getElementById("admFeedback").textContent = `✓ "${channelName}" odasının mesaj geçmişi sıfırlandı.`;
         }
 
         async function renameChannelFromAdmin(oldName) {
@@ -1660,10 +2279,10 @@
 
         async function deleteChannelFromAdmin(channelName) {
             if (!currentAccount.isAdmin || connection.state !== signalR.HubConnectionState.Connected) return;
-            const ok = confirm(`"# ${channelName}" odasını ve içindeki geçmişi silmek istediğinize emin misiniz?`);
+            const ok = confirm(`"${channelName}" odasını ve içindeki geçmişi silmek istediğinize emin misiniz?`);
             if (!ok) return;
             await connection.invoke("AdminDeleteChannel", channelName);
-            document.getElementById("admFeedback").textContent = `✓ "# ${channelName}" odası silindi.`;
+            document.getElementById("admFeedback").textContent = `✓ "${channelName}" odası silindi.`;
         }
 
         function applyAccountUiState() {
@@ -1674,6 +2293,7 @@
             const voiceBtn = document.getElementById("voiceToggleBtn");
             const banner = document.getElementById("restrictionBanner");
             const msgInput = document.getElementById("messageInput");
+            const t = I18N[currentLang];
 
             if (currentAccount.loggedIn) {
                 overlay.classList.add("hidden");
@@ -1684,7 +2304,7 @@
                 adminBtn.style.display = currentAccount.isAdmin ? "inline-block" : "none";
             } else {
                 overlay.classList.remove("hidden");
-                userLabel.textContent = "Giriş yapılmadı";
+                userLabel.textContent = t.notLoggedIn;
                 profBtn.style.display = "none";
                 adminBtn.style.display = "none";
             }
@@ -1692,19 +2312,19 @@
             const hasVoice = currentAccount.loggedIn && (currentAccount.isAdmin || currentAccount.canVoice) && !currentAccount.muteVoice;
             if (hasVoice) {
                 voiceBtn.classList.remove("locked");
-                voiceBtn.textContent = inVoiceRoom ? "🔊 Yetkili Odası (Ayrıl)" : "🔊 Yetkili Odası (Katıl)";
+                voiceBtn.textContent = inVoiceRoom ? t.voiceLeave : t.voiceJoin;
             } else {
                 voiceBtn.classList.add("locked");
-                voiceBtn.textContent = "🔒 Yetkili Odası (Yetki Gerekli)";
+                voiceBtn.textContent = t.voiceLocked;
             }
 
             const notes = [];
-            if (currentAccount.muteChat) notes.push("Mesaj gönderme kısıtlı");
-            if (currentAccount.muteVoice) notes.push("Ses odası girişi kısıtlı");
+            if (currentAccount.muteChat) notes.push(currentLang === "en" ? "Messaging restricted" : "Mesaj gönderme kısıtlı");
+            if (currentAccount.muteVoice) notes.push(currentLang === "en" ? "Voice room restricted" : "Ses odası girişi kısıtlı");
             if (currentAccount.restrictionNote) notes.push(currentAccount.restrictionNote);
 
             if (notes.length > 0) {
-                banner.textContent = "⚠️ Kısıtlama: " + notes.join(" | ");
+                banner.textContent = "⚠️ " + notes.join(" | ");
                 banner.style.display = "block";
             } else {
                 banner.style.display = "none";
@@ -1713,48 +2333,47 @@
             const channelWritable = canWriteInChannel(activeChannel);
             msgInput.disabled = !currentAccount.loggedIn || !channelWritable;
             if (!currentAccount.loggedIn) {
-                msgInput.placeholder = "Giriş yapın...";
+                msgInput.placeholder = t.msgPlaceholderLogin;
             } else if (currentAccount.muteChat) {
-                msgInput.placeholder = "Mesaj gönderme yetkiniz kısıtlandı...";
+                msgInput.placeholder = t.msgPlaceholderMuted;
             } else if (!channelWritable) {
-                msgInput.placeholder = `#${activeChannel} odasına yalnızca yetkili roller yazı yazabilir.`;
+                msgInput.placeholder = t.msgPlaceholderLocked(activeChannel);
             } else {
-                msgInput.placeholder = `#${activeChannel} kanalına mesaj yaz...`;
+                msgInput.placeholder = t.msgPlaceholderDefault(activeChannel);
             }
 
             renderChannelButtons();
         }
 
-        function logoutAccount() {
+        function logoutAccount(clearRemembered = true) {
+            if (clearRemembered) {
+                saveRememberedSession("", "", false);
+            }
             currentAccount.loggedIn = false;
             currentAccount.username = "";
             currentAccount.isAdmin = false;
             closeAdminPanel();
             closeProfileModal();
+            closeOnboardingModal();
             applyAccountUiState();
             switchAuthTab("login");
         }
 
         connection.on("ChannelsUpdated", (channelNames) => {
             if (!Array.isArray(channelNames) || channelNames.length === 0) return;
-            orderedChannels = channelNames.slice();
-
-            Object.keys(channelHistory).forEach(existingCh => {
-                if (!orderedChannels.includes(existingCh)) {
-                    delete channelHistory[existingCh];
-                    delete unreadCounts[existingCh];
-                }
+            const filtered = channelNames.filter(c => c !== "sohbet-odası");
+            const merged = filtered.slice();
+            DEFAULT_CHANNELS.forEach(dc => {
+                if (!merged.includes(dc)) merged.push(dc);
             });
+            orderedChannels = merged;
+            saveChannelOrder();
 
-            orderedChannels.forEach(ch => {
-                if (!channelHistory[ch]) channelHistory[ch] = [];
-                if (unreadCounts[ch] === undefined) unreadCounts[ch] = 0;
-            });
+            ensureChannelMaps(orderedChannels);
 
-            if (!orderedChannels.includes(activeChannel)) {
-                activeChannel = orderedChannels[0];
+            if (!canViewChannel(activeChannel)) {
+                activeChannel = getVisibleChannels()[0] || "genel";
             }
-            document.getElementById("activeChannelTitle").textContent = `# ${activeChannel}`;
             renderChannelButtons();
             renderAdminChannelsList();
             renderRoleChannelsChecklist();
@@ -1780,7 +2399,7 @@
         connection.on("AuthResult", (res) => {
             if (!res) return;
             if (res.clientIp) {
-                document.getElementById("authIpInfo").textContent = `İstemci IP: ${res.clientIp}`;
+                document.getElementById("authIpInfo").textContent = `IP: ${res.clientIp}`;
             }
             if (!res.ok) {
                 setAuthFeedback(res.message || "İşlem başarısız.", false);
@@ -1797,7 +2416,8 @@
                 roleColor: res.roleColor || (res.isAdmin ? "#ffd43b" : "#7cc0ff"),
                 roleBadge: res.roleBadge || (res.isAdmin ? "👑" : ""),
                 writeAllChannels: Boolean(res.writeAllChannels || res.isAdmin),
-                allowedWriteChannels: Array.isArray(res.allowedWriteChannels) ? res.allowedWriteChannels : ["genel", "sohbet-odası"],
+                allowedWriteChannels: Array.isArray(res.allowedWriteChannels) ? res.allowedWriteChannels : ["genel"],
+                allowedViewChannels: Array.isArray(res.allowedViewChannels) ? res.allowedViewChannels : null,
                 canVoice: Boolean(res.canVoice || res.isAdmin),
                 isAdmin: Boolean(res.isAdmin),
                 muteChat: Boolean(res.muteChat),
@@ -1834,6 +2454,9 @@
             currentAccount.roleBadge = upd.roleBadge !== undefined ? upd.roleBadge : currentAccount.roleBadge;
             currentAccount.writeAllChannels = Boolean(upd.writeAllChannels || upd.isAdmin);
             currentAccount.allowedWriteChannels = Array.isArray(upd.allowedWriteChannels) ? upd.allowedWriteChannels : currentAccount.allowedWriteChannels;
+            if (Array.isArray(upd.allowedViewChannels)) {
+                currentAccount.allowedViewChannels = upd.allowedViewChannels;
+            }
             currentAccount.canVoice = Boolean(upd.canVoice || upd.isAdmin);
             currentAccount.isAdmin = Boolean(upd.isAdmin);
             currentAccount.muteChat = Boolean(upd.muteChat);
@@ -1843,14 +2466,14 @@
                 forceLeaveVoiceUi();
             }
             applyAccountUiState();
-            showVisualAlert("Rol ve yetkileriniz anında güncellendi.");
+            showVisualAlert(currentLang === "en" ? "Your role and permissions were updated." : "Rol ve yetkileriniz anında güncellendi.");
         });
 
         connection.on("ForceBanned", (reasonText) => {
             if (inVoiceRoom) {
                 forceLeaveVoiceUi();
             }
-            logoutAccount();
+            logoutAccount(true);
             document.getElementById("authIpInfo").textContent = reasonText || "Hesabınız veya IP adresiniz yasaklandı.";
             setAuthFeedback(reasonText || "Yasaklandınız.", false);
         });
@@ -1890,7 +2513,7 @@
             if (!gName) return;
             await connection.invoke("AdminCreateGameChannels", gName);
             inp.value = "";
-            document.getElementById("admFeedback").textContent = `✓ ${gName} için alım/satım ve sohbet odaları oluşturuldu.`;
+            document.getElementById("admFeedback").textContent = `✓ ${gName} için odalar oluşturuldu.`;
         }
 
         async function createInviteCodeFromAdmin() {
@@ -2037,7 +2660,7 @@
                 const badge = document.getElementById(`unread-${ch}`);
                 if (!badge) return;
                 const count = unreadCounts[ch] || 0;
-                if (count > 0 && ch !== activeChannel) {
+                if (count > 0 && ch !== activeChannel && isChannelNotifyEnabled(ch)) {
                     badge.textContent = count > 99 ? "99+" : String(count);
                     badge.classList.add("has-unread");
                 } else {
@@ -2057,8 +2680,7 @@
             if (currentAccount.loggedIn && connection.state === signalR.HubConnectionState.Connected) {
                 try {
                     await connection.invoke("SetAcpState", isLocalAcp);
-                } catch (e) {
-                }
+                } catch (e) {}
             }
         }
 
@@ -2101,8 +2723,7 @@
             try {
                 localStorage.setItem("zenoris_friends", JSON.stringify(friends));
                 localStorage.setItem("zenoris_blocked", JSON.stringify(blockedUsers));
-            } catch (e) {
-            }
+            } catch (e) {}
         }
 
         function isBlocked(userName) {
@@ -2175,8 +2796,7 @@
             if (connection.state === signalR.HubConnectionState.Connected) {
                 try {
                     await connection.invoke("RemoveFriendMutual", getNick(), clean);
-                } catch (e) {
-                }
+                } catch (e) {}
             }
         }
 
@@ -2202,8 +2822,7 @@
             if (!wasBlocked && connection.state === signalR.HubConnectionState.Connected) {
                 try {
                     await connection.invoke("BlockUserMutual", getNick(), clean);
-                } catch (e) {
-                }
+                } catch (e) {}
             }
         }
 
@@ -2304,7 +2923,7 @@
         }
 
         function escapeJsAttr(str) {
-            return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            return String(str).replace(/\/g, "\\").replace(/'/g, "\'");
         }
 
         function isAppInactive() {
@@ -2315,8 +2934,7 @@
             if ("Notification" in window && Notification.permission === "default") {
                 try {
                     await Notification.requestPermission();
-                } catch (e) {
-                }
+                } catch (e) {}
             }
         }
 
@@ -2336,15 +2954,13 @@
                         type: "desktop-alert",
                         text: text
                     });
-                } catch (e) {
-                }
+                } catch (e) {}
             }
 
             if ("Notification" in window && Notification.permission === "granted") {
                 try {
                     new Notification("Zenoris - Ses & Sohbet", { body: text });
-                } catch (e) {
-                }
+                } catch (e) {}
             }
         }
 
@@ -2377,8 +2993,7 @@
                     osc.stop(startTime + durationSec);
                     startTime += durationSec + 0.02;
                 });
-            } catch (e) {
-            }
+            } catch (e) {}
         }
 
         function playJoinSound() {
@@ -2442,11 +3057,11 @@
         }
 
         function selectChannel(channel, btnEl) {
+            if (!canViewChannel(channel)) return;
             activeChannel = channel;
             clearUnread(channel);
             document.querySelectorAll(".channel-btn").forEach(b => b.classList.remove("active"));
             if (btnEl) btnEl.classList.add("active");
-            document.getElementById("activeChannelTitle").textContent = `# ${channel}`;
             applyAccountUiState();
             renderMessages(true);
         }
@@ -2515,6 +3130,18 @@
             const list = document.getElementById("messagesList");
             const isNearBottom = (list.scrollHeight - list.scrollTop - list.clientHeight) < 80;
             list.innerHTML = "";
+
+            if (activeChannel === "genel") {
+                const t = I18N[currentLang];
+                const welcomeDiv = document.createElement("div");
+                welcomeDiv.className = "welcome-card";
+                welcomeDiv.innerHTML = `
+                    <div class="welcome-card-title">${escapeHtml(t.welcomeCardTitle)}</div>
+                    <div class="welcome-card-sub">${escapeHtml(t.welcomeCardBody)}</div>
+                `;
+                list.appendChild(welcomeDiv);
+            }
+
             const items = (channelHistory[activeChannel] || []).filter(m => !isBlocked(m.author));
             for (const m of items) {
                 const canAct = currentAccount.loggedIn && m.author && m.author !== getNick() && m.author !== "Zenoris";
@@ -2617,6 +3244,7 @@
         connection.on("ReceiveChannelHistory", (snapshot) => {
             if (!snapshot) return;
             Object.keys(snapshot).forEach((chName) => {
+                if (chName === "sohbet-odası") return;
                 const items = snapshot[chName] || [];
                 channelHistory[chName] = items.slice(-MAX_MESSAGES).map(item => ({
                     id: item.id || item.Id || "",
@@ -2665,9 +3293,9 @@
                 incrementUnread(targetCh);
             }
 
-            if (currentAccount.loggedIn && senderName !== getNick() && isAppInactive()) {
+            if (currentAccount.loggedIn && senderName !== getNick() && isChannelNotifyEnabled(targetCh) && isAppInactive()) {
                 playMessageSound();
-                showVisualAlert(`${senderName} (#${targetCh}): ${message}`);
+                showVisualAlert(`${senderName} (${targetCh}): ${message}`);
             }
         });
 
@@ -2838,7 +3466,7 @@
                 return;
             }
             if (!canWriteInChannel(activeChannel)) {
-                showVisualAlert(`#${activeChannel} odasına yazı yazma yetkiniz bulunmuyor.`);
+                showVisualAlert(`${activeChannel} odasına yazı yazma yetkiniz bulunmuyor.`);
                 return;
             }
             await markUserActive();
@@ -2893,8 +3521,7 @@
                     speakerSelect.value = prevSpk;
                 }
                 selectedSpeakerId = speakerSelect.value;
-            } catch (err) {
-            }
+            } catch (err) {}
         }
 
         async function applySpeakerToAudioElement(audioEl) {
@@ -2902,8 +3529,7 @@
             if (typeof audioEl.setSinkId === "function") {
                 try {
                     await audioEl.setSinkId(selectedSpeakerId);
-                } catch (err) {
-                }
+                } catch (err) {}
             }
         }
 
@@ -2965,13 +3591,11 @@
                         if (connection.state === signalR.HubConnectionState.Connected) {
                             try {
                                 await connection.invoke("SetSpeakingState", speakingNow);
-                            } catch (e) {
-                            }
+                            } catch (e) {}
                         }
                     }
                 }, 140);
-            } catch (e) {
-            }
+            } catch (e) {}
         }
 
         function stopVoiceActivityMonitor() {
@@ -3044,8 +3668,9 @@
             inVoiceRoom = false;
             const btn = document.getElementById("voiceToggleBtn");
             const badge = document.getElementById("voiceBadge");
+            const t = I18N[currentLang];
             btn.classList.remove("active");
-            badge.textContent = "Yetkili Ses Kanalına Bağlı Değilsin (Son 100 Yazılı Mesaj)";
+            badge.textContent = t.voiceBadgeDisconnected;
             badge.style.color = "#9aa6b8";
             stopVoiceActivityMonitor();
 
@@ -3081,6 +3706,7 @@
             await markUserActive();
             const btn = document.getElementById("voiceToggleBtn");
             const badge = document.getElementById("voiceBadge");
+            const t = I18N[currentLang];
 
             if (!inVoiceRoom) {
                 try {
@@ -3088,8 +3714,8 @@
                     await ensureMicrophone();
                     inVoiceRoom = true;
                     btn.classList.add("active");
-                    btn.textContent = "🔊 Yetkili Odası (Ayrıl)";
-                    badge.textContent = "Sesli Sohbete Bağlısınız: YETKİLİ ODASI (Son 100 Mesaj Gösteriliyor)";
+                    btn.textContent = t.voiceLeave;
+                    badge.textContent = t.voiceBadgeConnected;
                     badge.style.color = "#6ef2a5";
 
                     playJoinSound();
@@ -3102,7 +3728,7 @@
                 }
             } else {
                 forceLeaveVoiceUi();
-                btn.textContent = "🔊 Yetkili Odası (Katıl)";
+                btn.textContent = t.voiceJoin;
                 playLeaveSound();
 
                 if (connection.state === signalR.HubConnectionState.Connected) {
@@ -3217,24 +3843,41 @@
             }
         });
 
+        async function attemptAutoLoginIfRemembered() {
+            const saved = getRememberedSession();
+            if (!saved || !saved.username || !saved.password) return;
+            const uInp = document.getElementById("loginUser");
+            const pInp = document.getElementById("loginPass");
+            const rChk = document.getElementById("rememberMeCheck");
+            if (uInp) uInp.value = saved.username;
+            if (pInp) pInp.value = saved.password;
+            if (rChk) rChk.checked = true;
+            if (!currentAccount.loggedIn && connection.state === signalR.HubConnectionState.Connected) {
+                try {
+                    await connection.invoke("LoginAccount", saved.username, saved.password);
+                } catch (e) {}
+            }
+        }
+
         async function startConnection() {
-            const statusEl = document.getElementById("connStatus");
             try {
                 await connection.start();
-                statusEl.textContent = `Sunucuya Bağlısınız (${window.location.host})`;
-                statusEl.style.color = "#38d97c";
-                document.getElementById("authIpInfo").textContent = "Sunucuya bağlandı. Giriş yapın veya onay koduyla kayıt olun.";
+                updateConnectionStatusUi(true);
+                document.getElementById("authIpInfo").textContent = currentLang === "en"
+                    ? "Connected. Sign in or register with an invite code."
+                    : "Sunucuya bağlandı. Giriş yapın veya onay koduyla kayıt olun.";
                 await connection.invoke("RequestHistory");
                 await refreshAudioDevices();
+                await attemptAutoLoginIfRemembered();
             } catch (err) {
-                statusEl.textContent = "Bağlantı Hatası";
-                statusEl.style.color = "#ff6b6b";
+                updateConnectionStatusUi(false);
                 setTimeout(startConnection, 2000);
             }
         }
 
         initPickers();
         initAfkMonitor();
+        setLanguage(currentLang, false);
         renderChannelButtons();
         applyAccountUiState();
         renderSocialLists();
