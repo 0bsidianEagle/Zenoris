@@ -2923,7 +2923,7 @@
         }
 
         function escapeJsAttr(str) {
-            return String(str).replace(/\/g, "\\").replace(/'/g, "\'");
+            return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
         }
 
         function isAppInactive() {
