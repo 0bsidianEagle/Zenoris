@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Zenoris - Ses &amp; Sohbet</title>
+    <link rel="icon" type="image/png" href="/zenoris-icon.png" />
     <link rel="stylesheet" href="/theme.css" />
     <style>
         * {
@@ -43,6 +44,26 @@
                 margin: 0 0 4px 0;
                 font-size: clamp(13px, 1.25vw, 16px);
             }
+
+        .brand-logo {
+            display: block;
+            width: 100%;
+            max-width: 210px;
+            height: auto;
+            margin: 0 auto 6px auto;
+            object-fit: contain;
+            filter: drop-shadow(0 2px 8px rgba(56, 217, 124, 0.25));
+        }
+
+        .auth-logo {
+            display: block;
+            width: 100%;
+            max-width: 240px;
+            height: auto;
+            margin: 0 auto 10px auto;
+            object-fit: contain;
+            filter: drop-shadow(0 4px 12px rgba(56, 217, 124, 0.25));
+        }
 
         .status {
             font-size: clamp(10px, 0.95vw, 12px);
@@ -948,7 +969,8 @@
 
     <div id="authOverlay" class="auth-overlay">
         <div class="auth-card">
-            <h3>Zenoris Giriş Ekranına Hoş Geldin</h3>
+            <img src="/zenoris-logo.png" alt="Zenoris" class="auth-logo" />
+            <h3 style="text-align:center;">Giriş Ekranına Hoş Geldin</h3>
             <div class="auth-sub" id="authIpInfo">Bağlantınız ve IP Kontrolü Yapılıyor...</div>
 
             <div class="auth-tabs">
@@ -1179,7 +1201,7 @@
     <aside class="sidebar">
         <div>
             <div class="brand">
-                <h2>Zenoris - Ses &amp; Sohbet</h2>
+                <img src="/zenoris-logo.png" alt="Zenoris - Ses &amp; Sohbet" class="brand-logo" />
                 <div id="connStatus" class="status">Bağlanıyor...</div>
             </div>
 
@@ -2029,7 +2051,7 @@
             isLocalAcp = Boolean(nextState);
             const btn = document.getElementById("acpBtn");
             if (btn) {
-                btn.classList.toggle("acp-active", isLocal);
+                btn.classList.toggle("acp-active", isLocalAcp);
                 btn.textContent = isLocalAcp ? "⏳ ACP Açık" : "⏳ ACP";
             }
             if (currentAccount.loggedIn && connection.state === signalR.HubConnectionState.Connected) {
@@ -3067,7 +3089,7 @@
                     inVoiceRoom = true;
                     btn.classList.add("active");
                     btn.textContent = "🔊 Yetkili Odası (Ayrıl)";
-                    badge.textContent = "Sesli Sohbete Bağlısınız: YETKİLİ ODASI";
+                    badge.textContent = "Sesli Sohbete Bağlısınız: YETKİLİ ODASI (Son 100 Mesaj Gösteriliyor)";
                     badge.style.color = "#6ef2a5";
 
                     playJoinSound();
@@ -3076,7 +3098,7 @@
                         await connection.invoke("SendVoiceSignal", "", "join-voice", JSON.stringify({ nick: getNick() }));
                     }
                 } catch (err) {
-                    alert("Opps! Mikrofon erişimi alınamadı: " + err.message);
+                    alert("Mikrofon erişimi alınamadı: " + err.message);
                 }
             } else {
                 forceLeaveVoiceUi();
@@ -3201,11 +3223,11 @@
                 await connection.start();
                 statusEl.textContent = `Sunucuya Bağlısınız (${window.location.host})`;
                 statusEl.style.color = "#38d97c";
-                document.getElementById("authIpInfo").textContent = "✅BAŞARILI! Sunucuya bağlandınız. Şimdi Giriş yapın veya onay koduyla kayıt olun.";
+                document.getElementById("authIpInfo").textContent = "Sunucuya bağlandı. Giriş yapın veya onay koduyla kayıt olun.";
                 await connection.invoke("RequestHistory");
                 await refreshAudioDevices();
             } catch (err) {
-                statusEl.textContent = "❌Bağlantı Hatası";
+                statusEl.textContent = "Bağlantı Hatası";
                 statusEl.style.color = "#ff6b6b";
                 setTimeout(startConnection, 2000);
             }
