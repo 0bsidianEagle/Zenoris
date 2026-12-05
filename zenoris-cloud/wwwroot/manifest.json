@@ -1,1 +1,25 @@
-
+{
+  "name": "Zenoris - Ses & Sohbet",
+  "short_name": "Zenoris",
+  "description": "Zenoris gerçek zamanlı sesli ve yazılı iletişim platformu",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#14171d",
+  "theme_color": "#14171d",
+  "icons": [
+    {
+      "src": "/zenoris-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/zenoris-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
