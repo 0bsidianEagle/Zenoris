@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
+using WebPush;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -26,6 +27,26 @@ builder.Services.AddCors(options =>
     });
 });
 
+// VAPID anahtarları (ortam değişkenlerinden okunur; yoksa bir kez üretilir)
+var vapidPublicKey = Environment.GetEnvironmentVariable("ZENORIS_VAPID_PUBLIC_KEY") ?? "";
+var vapidPrivateKey = Environment.GetEnvironmentVariable("ZENORIS_VAPID_PRIVATE_KEY") ?? "";
+var vapidSubject = Environment.GetEnvironmentVariable("ZENORIS_VAPID_SUBJECT") ?? "mailto:admin@zenoris.local";
+
+if (string.IsNullOrWhiteSpace(vapidPublicKey) || string.IsNullOrWhiteSpace(vapidPrivateKey))
+{
+    var generatedKeys = VapidHelper.GenerateVapidKeys();
+    vapidPublicKey = generatedKeys.PublicKey;
+    vapidPrivateKey = generatedKeys.PrivateKey;
+}
+
+var pushSubscriptions = new ConcurrentDictionary<string, PushSubscriptionRecord>(StringComparer.OrdinalIgnoreCase);
+var vapidDetails = new VapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+var webPushService = new WebPushService(vapidDetails, pushSubscriptions);
+
+builder.Services.AddSingleton(pushSubscriptions);
+builder.Services.AddSingleton(vapidDetails);
+builder.Services.AddSingleton(webPushService);
+
 var app = builder.Build();
 
 var wwwrootPath = Path.Combine(app.Environment.ContentRootPath, "wwwroot");
@@ -42,9 +63,118 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "zenoris-server" }));
+
+app.MapGet("/api/push/vapid-public-key", () =>
+    Results.Ok(new { publicKey = vapidPublicKey }));
+
+app.MapPost("/api/push/subscribe", (PushSubscribeRequest req, ConcurrentDictionary<string, PushSubscriptionRecord> store) =>
+{
+    if (req.Subscription is null || string.IsNullOrWhiteSpace(req.Subscription.Endpoint))
+    {
+        return Results.BadRequest(new { ok = false, message = "Geçersiz abonelik verisi." });
+    }
+
+    var p256dh = req.Subscription.Keys?.GetValueOrDefault("p256dh") ?? "";
+    var auth = req.Subscription.Keys?.GetValueOrDefault("auth") ?? "";
+
+    if (string.IsNullOrWhiteSpace(p256dh) || string.IsNullOrWhiteSpace(auth))
+    {
+        return Results.BadRequest(new { ok = false, message = "Eksik push anahtarları." });
+    }
+
+    var record = new PushSubscriptionRecord
+    {
+        Endpoint = req.Subscription.Endpoint.Trim(),
+        P256dh = p256dh.Trim(),
+        Auth = auth.Trim(),
+        Username = string.IsNullOrWhiteSpace(req.Username) ? "guest" : req.Username.Trim(),
+        Channels = req.Channels is { Count: > 0 }
+            ? req.Channels.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : new List<string> { "genel" }
+    };
+
+    store[record.Endpoint] = record;
+    return Results.Ok(new { ok = true });
+});
+
 app.MapHub<ChatHub>("/chathub");
 
 app.Run();
+
+public sealed class PushSubscribeRequest
+{
+    public string? Username { get; set; }
+    public List<string>? Channels { get; set; }
+    public WebPushSubscriptionDto? Subscription { get; set; }
+}
+
+public sealed class WebPushSubscriptionDto
+{
+    public string Endpoint { get; set; } = "";
+    public Dictionary<string, string>? Keys { get; set; }
+}
+
+public sealed class PushSubscriptionRecord
+{
+    public string Endpoint { get; set; } = "";
+    public string P256dh { get; set; } = "";
+    public string Auth { get; set; } = "";
+    public string Username { get; set; } = "guest";
+    public List<string> Channels { get; set; } = new();
+}
+
+public sealed class WebPushService
+{
+    private readonly VapidDetails _vapid;
+    private readonly ConcurrentDictionary<string, PushSubscriptionRecord> _store;
+
+    public WebPushService(VapidDetails vapid, ConcurrentDictionary<string, PushSubscriptionRecord> store)
+    {
+        _vapid = vapid;
+        _store = store;
+    }
+
+    public async Task NotifyChannelAsync(string channel, string senderName, string message)
+    {
+        if (_store.IsEmpty)
+        {
+            return;
+        }
+
+        var client = new WebPushClient();
+        var bodyPreview = message.Length > 140 ? message[..140] + "..." : message;
+        var payload = JsonSerializer.Serialize(new
+        {
+            title = $"#{channel} • {senderName}",
+            body = bodyPreview,
+            channel = channel,
+            url = $"/?channel={Uri.EscapeDataString(channel)}"
+        });
+
+        foreach (var kvp in _store.ToArray())
+        {
+            var rec = kvp.Value;
+            if (rec.Channels.Count > 0 && !rec.Channels.Contains(channel, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                var sub = new PushSubscription(rec.Endpoint, rec.P256dh, rec.Auth);
+                await client.SendNotificationAsync(sub, payload, _vapid);
+            }
+            catch (WebPushException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.NotFound)
+            {
+                _store.TryRemove(kvp.Key, out _);
+            }
+            catch
+            {
+                // Tek bir cihazdaki hata diğer bildirimleri durdurmasın
+            }
+        }
+    }
+}
 
 public static class UserGistBackup
 {
@@ -233,6 +363,13 @@ public sealed class ChatHub : Hub
     private static readonly object AccountsLock = new();
     private static readonly object InvitesLock = new();
     private static readonly object RolesLock = new();
+
+    private readonly WebPushService _webPushService;
+
+    public ChatHub(WebPushService webPushService)
+    {
+        _webPushService = webPushService;
+    }
 
     static ChatHub()
     {
@@ -1223,6 +1360,123 @@ public sealed class ChatHub : Hub
         await Clients.Caller.SendAsync("AdminReceiveUsers", list);
     }
 
+    public async Task AdminAddUser(string username, string email, string password, string securityQuestion, string securityAnswer, string roleName, bool isAdmin)
+    {
+        if (!IsCallerAdmin() || !TryGetAuthenticatedAccount(out var actor, out _)) return;
+
+        var cleanUser = (username ?? "").Trim();
+        var cleanEmail = (email ?? "").Trim();
+        var cleanPass = password ?? "";
+        var cleanSecQ = string.IsNullOrWhiteSpace(securityQuestion) ? "Güvenlik sorusu" : securityQuestion.Trim();
+        var cleanSecA = string.IsNullOrWhiteSpace(securityAnswer) ? "cevap" : securityAnswer.Trim();
+        var cleanRole = string.IsNullOrWhiteSpace(roleName) ? (isAdmin ? "Admin" : "Uye") : roleName.Trim();
+
+        if (cleanUser.Length < 3 || cleanPass.Length < 4)
+        {
+            await Clients.Caller.SendAsync("ActionRestricted", "Kullanıcı adı en az 3, şifre en az 4 karakter olmalı.");
+            return;
+        }
+
+        string? errorMsg = null;
+        lock (AccountsLock)
+        {
+            if (UserAccounts.ContainsKey(cleanUser))
+            {
+                errorMsg = $"'{cleanUser}' kullanıcı adı zaten kayıtlı.";
+            }
+            else if (!string.IsNullOrWhiteSpace(cleanEmail) &&
+                     UserAccounts.Values.Any(x => string.Equals(x.email, cleanEmail, StringComparison.OrdinalIgnoreCase)))
+            {
+                errorMsg = $"'{cleanEmail}' e-posta adresi zaten kullanılıyor.";
+            }
+            else
+            {
+                lock (RolesLock)
+                {
+                    if (!RoleDefinitions.ContainsKey(cleanRole))
+                    {
+                        cleanRole = isAdmin ? "Admin" : "Uye";
+                    }
+                }
+
+                var salt = GenerateSalt();
+                var effectiveAdmin = isAdmin || string.Equals(cleanRole, "Admin", StringComparison.OrdinalIgnoreCase);
+                var nowText = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm");
+
+                UserAccounts[cleanUser] = new UserAccountRecord
+                {
+                    username = cleanUser,
+                    email = cleanEmail,
+                    passwordSalt = salt,
+                    passwordHash = HashWithSalt(cleanPass, salt),
+                    securityQuestion = cleanSecQ,
+                    securityAnswerHash = HashWithSalt(NormalizeAnswer(cleanSecA), salt),
+                    inviteCodeUsed = $"ACP:{actor}",
+                    roleName = cleanRole,
+                    bio = "",
+                    avatarUrl = "",
+                    isAdmin = effectiveAdmin,
+                    registerIp = "admin-panel",
+                    lastIp = "admin-panel",
+                    createdAt = nowText,
+                    lastLoginAt = "-"
+                };
+
+                SaveAccountsToDiskLocked();
+            }
+        }
+
+        if (errorMsg is not null)
+        {
+            await Clients.Caller.SendAsync("ActionRestricted", errorMsg);
+            return;
+        }
+
+        await SendAdminUsersAsync();
+    }
+
+    public async Task AdminDeleteUser(string targetUsername)
+    {
+        if (!IsCallerAdmin() || !TryGetAuthenticatedAccount(out var actor, out _)) return;
+
+        var target = (targetUsername ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(target)) return;
+
+        if (string.Equals(target, actor, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(target, "admin", StringComparison.OrdinalIgnoreCase))
+        {
+            await Clients.Caller.SendAsync("ActionRestricted", "Kendi hesabınız veya varsayılan 'admin' hesabı silinemez.");
+            return;
+        }
+
+        UserAccountRecord? removed = null;
+        lock (AccountsLock)
+        {
+            if (UserAccounts.TryRemove(target, out removed))
+            {
+                SaveAccountsToDiskLocked();
+            }
+        }
+
+        if (removed is null)
+        {
+            await Clients.Caller.SendAsync("ActionRestricted", $"'{target}' kullanıcısı bulunamadı.");
+            return;
+        }
+
+        foreach (var connId in GetConnectionsByUserName(removed.username))
+        {
+            ConnectedUsers.TryRemove(connId, out _);
+            AuthenticatedConnections.TryRemove(connId, out _);
+            VoiceUsers.TryRemove(connId, out _);
+            SpeakingConnections[connId] = false;
+            await Clients.Client(connId).SendAsync("ForceBanned", "Hesabınız yönetici tarafından silindi.");
+        }
+
+        await SendAdminUsersAsync();
+        await BroadcastPresenceAsync();
+    }
+
     public async Task AdminUpdateUser(string targetUsername, string email, string securityQuestion, string newSecurityAnswer, string newPassword, string roleName, bool isAdmin, bool isBanned, string banReason, bool muteChat, bool muteVoice, string restrictionNote, bool banIpAlso)
     {
         if (!IsCallerAdmin()) return;
@@ -1316,6 +1570,7 @@ public sealed class ChatHub : Hub
         }
 
         await Clients.All.SendAsync("ReceiveMessage", cleanChannel, authUser, cleanMsg, timeText, item.id, role.color, role.badge, acc.avatarUrl);
+        await _webPushService.NotifyChannelAsync(cleanChannel, authUser, cleanMsg);
     }
 
     public async Task EditChannelMessage(string channel, string messageId, string newMessage)
