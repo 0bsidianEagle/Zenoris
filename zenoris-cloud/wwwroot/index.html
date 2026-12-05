@@ -2,7 +2,14 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#14171d" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Zenoris" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/zenoris-icon.png" />
     <title>Zenoris - Ses &amp; Sohbet</title>
     <link rel="icon" type="image/png" href="/zenoris-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -222,8 +229,8 @@
             background: #1e2532;
             color: #dce4f0;
             border-radius: 4px;
-            padding: 2px 5px;
-            font-size: clamp(9px, 0.85vw, 10px);
+            padding: 3px 6px;
+            font-size: clamp(9.5px, 0.85vw, 10.5px);
             cursor: pointer;
         }
 
@@ -260,50 +267,19 @@
             font-size: clamp(10px, 0.9vw, 11px);
         }
 
-        .dot-online {
+        .dot-online, .dot-acp, .dot-voice, .dot-blocked, .dot-pending {
             width: 7px;
             height: 7px;
             border-radius: 50%;
-            background: #38d97c;
             display: inline-block;
             flex-shrink: 0;
         }
 
-        .dot-acp {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: #ffd43b;
-            display: inline-block;
-            flex-shrink: 0;
-        }
-
-        .dot-voice {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: #6ef2a5;
-            display: inline-block;
-            flex-shrink: 0;
-        }
-
-        .dot-blocked {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: #ff6b6b;
-            display: inline-block;
-            flex-shrink: 0;
-        }
-
-        .dot-pending {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            background: #f5b942;
-            display: inline-block;
-            flex-shrink: 0;
-        }
+        .dot-online { background: #38d97c; }
+        .dot-acp { background: #ffd43b; }
+        .dot-voice { background: #6ef2a5; }
+        .dot-blocked { background: #ff6b6b; }
+        .dot-pending { background: #f5b942; }
 
         .device-box {
             padding: 0 clamp(6px, 1vw, 12px) clamp(5px, 0.7vw, 8px);
@@ -490,6 +466,7 @@
             position: relative;
             border-top: 1px solid #222834;
             background: #14171d;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
         }
 
         .format-toolbar {
@@ -531,12 +508,12 @@
         }
 
             .composer input, .composer select {
-                padding: clamp(7px, 0.75vw, 9px) clamp(8px, 1vw, 11px);
+                padding: clamp(8px, 0.8vw, 10px) clamp(8px, 1vw, 11px);
                 border-radius: 8px;
                 border: 1px solid #2b3444;
                 background: #1a1f28;
                 color: #fff;
-                font-size: clamp(12px, 1.1vw, 14px);
+                font-size: clamp(13px, 1.1vw, 14px);
             }
 
             .composer input {
@@ -545,7 +522,7 @@
             }
 
         .secondary-btn {
-            padding: clamp(7px, 0.75vw, 9px) clamp(8px, 0.95vw, 10px);
+            padding: clamp(8px, 0.8vw, 10px) clamp(8px, 0.95vw, 10px);
             border-radius: 8px;
             border: 1px solid #2b3444;
             background: #1e2532;
@@ -560,7 +537,7 @@
             }
 
         .send-btn {
-            padding: clamp(7px, 0.75vw, 9px) clamp(10px, 1.2vw, 14px);
+            padding: clamp(8px, 0.8vw, 10px) clamp(10px, 1.2vw, 14px);
             border-radius: 8px;
             border: none;
             background: #2f6fed;
@@ -568,7 +545,7 @@
             font-weight: 600;
             cursor: pointer;
             white-space: nowrap;
-            font-size: clamp(11px, 1.05vw, 14px);
+            font-size: clamp(12px, 1.05vw, 14px);
         }
 
         .picker-panel {
@@ -802,7 +779,7 @@
             }
 
         .admin-box {
-            width: min(1160px, 100%);
+            width: min(1180px, 100%);
             max-height: 92dvh;
             background: #151a22;
             border: 1px solid #2c3648;
@@ -947,13 +924,13 @@
             .sidebar {
                 width: 100%;
                 min-width: 0;
-                max-height: 40dvh;
+                max-height: 36dvh;
                 border-right: none;
                 border-bottom: 1px solid #222834;
             }
 
             .main {
-                height: 60dvh;
+                height: 64dvh;
             }
 
             .composer {
@@ -962,10 +939,14 @@
             }
 
             .send-btn, .secondary-btn {
-                padding: 7px 8px;
+                padding: 8px 9px;
+            }
+
+            .format-toolbar {
+                display: none;
             }
         }
-    
+
         .status-modern {
             display: inline-flex;
             align-items: center;
@@ -1001,10 +982,10 @@
             transition: border-color 0.15s ease, transform 0.12s ease;
         }
 
-        .profile-strip-btn:hover {
-            border-color: #38d97c;
-            transform: translateY(-1px);
-        }
+            .profile-strip-btn:hover {
+                border-color: #38d97c;
+                transform: translateY(-1px);
+            }
 
         .channel-desc-bar {
             padding: 5px clamp(8px, 1.2vw, 14px);
@@ -1065,14 +1046,16 @@
             cursor: pointer;
         }
 
+        /* Küçültülmüş oda sıralama kutusu */
         .order-input {
-            width: 54px !important;
+            width: 38px !important;
             flex: none !important;
             text-align: center;
-            padding: 4px 6px !important;
+            padding: 2px 3px !important;
+            font-size: 11px !important;
             font-weight: 700;
+            border-radius: 4px !important;
         }
-
     </style>
 </head>
 <body>
@@ -1164,7 +1147,6 @@
         </div>
     </div>
 
-    
     <div id="onboardingModal" class="admin-modal">
         <div class="auth-card" style="width:min(540px,100%);">
             <div class="admin-head" style="padding:0 0 10px 0;margin-bottom:10px;">
@@ -1247,6 +1229,24 @@
             <div class="admin-body">
                 <div class="admin-left-col">
                     <div class="admin-card">
+                        <strong>☁️ GitHub Üye Yedekleme &amp; Geri Yükleme (Gist / JSON)</strong>
+                        <div class="inline-row">
+                            <input id="ghGistIdInput" type="text" placeholder="Gist ID (ör: a1b2c3d4...)" />
+                            <input id="ghFileNameInput" type="text" value="zenoris-users.json" placeholder="Dosya adı" style="max-width:155px;" />
+                        </div>
+                        <div class="inline-row">
+                            <input id="ghTokenInput" type="password" placeholder="GitHub Token (Gist/Repo yetkili - isteğe bağlı)" />
+                            <label class="check-row"><input id="ghAutoSyncCheck" type="checkbox" /> Değişiklikte Oto-Yedek</label>
+                        </div>
+                        <div class="inline-row">
+                            <button class="mini-btn friend" type="button" onclick="backupUsersToGitHub()">⬆️ Üyeleri GitHub'a Yedekle</button>
+                            <button class="mini-btn" type="button" onclick="restoreUsersFromGitHub()">⬇️ GitHub'dan Geri Yükle</button>
+                            <button class="mini-btn" type="button" onclick="downloadUsersJsonLocal()">💾 JSON İndir</button>
+                        </div>
+                        <div id="ghBackupStatus" style="margin-top:6px;font-size:11px;color:#9fb0c7;">Gist ID girip yedekleyebilir veya site sıfırlandığında geri yükleyebilirsin.</div>
+                    </div>
+
+                    <div class="admin-card">
                         <strong>🎭 Rol Yönetimi (Renk, Rozet ve Yazma İzinleri Kaydedince Anında Uygulanır)</strong>
                         <div class="inline-row">
                             <select id="admRoleSelect" onchange="onRoleSelectChange()"></select>
@@ -1262,7 +1262,7 @@
                         </div>
                         <div style="margin-top:6px;color:#9aa7ba;">Yazı Yazabileceği Odalar (Yeni açılan odalar işaretlenmezse normal üyeler yazamaz):</div>
                         <div id="admRoleChannelsChecklist" class="role-channels-grid"></div>
-                        <div style="margin-top:8px;color:#9aa7ba;">Bu Rolün <strong>Görebileceği</strong> Odalar (İşaretlenmeyen odalar gizlenir; özel odalar varsayılan olarak sadece Admin içindir):</div>
+                        <div style="margin-top:8px;color:#9aa7ba;">Bu Rolün <strong>Görebileceği</strong> Odalar:</div>
                         <div id="admRoleViewChannelsChecklist" class="role-channels-grid"></div>
                         <div class="inline-row">
                             <button class="mini-btn friend" type="button" onclick="saveRoleFromAdmin()">Rol Ayarlarını Kaydet &amp; Uygula</button>
@@ -1299,9 +1299,9 @@
                                 <tr>
                                     <th>Kullanıcı</th>
                                     <th>Rol</th>
-                                    <th>IP (Son/Kayıt)</th>
+                                    <th>E-Posta</th>
                                     <th>Durum</th>
-                                    <th>Kısıt</th>
+                                    <th>İşlem</th>
                                 </tr>
                             </thead>
                             <tbody id="adminUsersTbody"></tbody>
@@ -1310,10 +1310,28 @@
                 </div>
 
                 <div class="admin-editor">
+                    <div style="border-bottom:1px solid #252e3e;padding-bottom:8px;margin-bottom:4px;">
+                        <strong>➕ Yeni Kullanıcı Ekle</strong>
+                        <div class="inline-row">
+                            <input id="newUserNameInput" type="text" placeholder="Kullanıcı adı" />
+                            <input id="newUserPassInput" type="password" placeholder="Şifre (min 4)" />
+                        </div>
+                        <div class="inline-row">
+                            <input id="newUserEmailInput" type="email" placeholder="E-posta" />
+                            <select id="newUserRoleSelect"></select>
+                        </div>
+                        <div class="inline-row">
+                            <input id="newUserSecQInput" type="text" placeholder="Güvenlik sorusu" />
+                            <input id="newUserSecAInput" type="text" placeholder="Güvenlik cevabı" />
+                            <button class="mini-btn friend" type="button" onclick="addUserFromAdmin()">Ekle</button>
+                        </div>
+                    </div>
+
                     <div><strong>Seçili Üye:</strong> <span id="admSelectedName">-</span></div>
                     <div><strong>Kayıt / Son IP:</strong> <span id="admIpSummary">-</span></div>
-                    <div style="display:flex;gap:6px;">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
                         <button id="admUnbanIpBtn" class="mini-btn" type="button" onclick="unbanSelectedIp()">Son IP Yasağını Kaldır</button>
+                        <button id="admDeleteUserBtn" class="mini-btn danger" type="button" onclick="deleteSelectedUserFromAdmin()">🗑️ Seçili Kullanıcıyı Sil</button>
                     </div>
 
                     <div class="field-group" style="margin-bottom:4px;">
@@ -1750,11 +1768,12 @@
             return true;
         }
 
-        function toggleCurrentChannelNotify() {
+        async function toggleCurrentChannelNotify() {
             const current = isChannelNotifyEnabled(activeChannel);
             notifyChannels[activeChannel] = !current;
             savePreferencesStorage();
             updateChannelHeaderUi();
+            await registerServiceWorkerAndPush();
         }
 
         function setLanguage(lang, persist = true) {
@@ -1844,7 +1863,7 @@
             }).join("");
         }
 
-        function saveUserPreferences() {
+        async function saveUserPreferences() {
             const selectedLang = document.getElementById("onboardLangSelect").value;
             const checkedRoles = Array.from(document.querySelectorAll("#onboardRolesBox input[type='checkbox']:checked")).map(i => i.value);
             const checkedNotifyCh = new Set(Array.from(document.querySelectorAll("#onboardChannelsBox input[type='checkbox']:checked")).map(i => i.value));
@@ -1856,6 +1875,7 @@
 
             savePreferencesStorage();
             setLanguage(selectedLang, true);
+            await registerServiceWorkerAndPush();
             document.getElementById("onboardFeedback").textContent = I18N[currentLang].prefsSaved;
             setTimeout(() => closeOnboardingModal(), 650);
         }
@@ -2140,6 +2160,7 @@
         function renderRoleControls() {
             const roleSel = document.getElementById("admRoleSelect");
             const userRoleSel = document.getElementById("admUserRoleSelect");
+            const newUserRoleSel = document.getElementById("newUserRoleSelect");
             if (!roleSel || !userRoleSel) return;
 
             const currentSelectedRole = roleSel.value || (adminRolesCache[0] && adminRolesCache[0].name) || "Uye";
@@ -2150,12 +2171,24 @@
                 roleSel.value = currentSelectedRole;
             }
 
-            const prevUserRole = userRoleSel.value;
-            userRoleSel.innerHTML = adminRolesCache.map(r =>
+            const roleOptionsHtml = adminRolesCache.map(r =>
                 `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`
             ).join("");
+
+            const prevUserRole = userRoleSel.value;
+            userRoleSel.innerHTML = roleOptionsHtml;
             if (prevUserRole && adminRolesCache.some(r => r.name === prevUserRole)) {
                 userRoleSel.value = prevUserRole;
+            }
+
+            if (newUserRoleSel) {
+                const prevNewRole = newUserRoleSel.value;
+                newUserRoleSel.innerHTML = roleOptionsHtml;
+                if (prevNewRole && adminRolesCache.some(r => r.name === prevNewRole)) {
+                    newUserRoleSel.value = prevNewRole;
+                } else if (adminRolesCache.some(r => r.name === "Uye")) {
+                    newUserRoleSel.value = "Uye";
+                }
             }
 
             onRoleSelectChange();
@@ -2247,7 +2280,7 @@
             }
 
             document.getElementById("admRoleNameInput").value = "";
-            document.getElementById("admFeedback").textContent = `✓ "${targetRole}" rolü (görünürlük ve yazma yetkileri) kaydedildi.`;
+            document.getElementById("admFeedback").textContent = `✓ "${targetRole}" rolü kaydedildi.`;
             renderChannelButtons();
         }
 
@@ -2396,7 +2429,7 @@
             }
         });
 
-        connection.on("AuthResult", (res) => {
+        connection.on("AuthResult", async (res) => {
             if (!res) return;
             if (res.clientIp) {
                 document.getElementById("authIpInfo").textContent = `IP: ${res.clientIp}`;
@@ -2429,6 +2462,7 @@
             applyAccountUiState();
             renderPresenceLists();
             renderMessages(true);
+            await registerServiceWorkerAndPush();
         });
 
         connection.on("SecurityQuestionResult", (found, uname, question) => {
@@ -2482,9 +2516,201 @@
             showVisualAlert(msgText || "Bu işlem için yetkiniz kısıtlandı.");
         });
 
+        /* ==================== GITHUB ÜYE YEDEK & GERİ YÜKLEME ==================== */
+        function loadGitHubConfig() {
+            const cfg = loadStoredJsonObj("zenoris_gh_backup_cfg", { gistId: "", fileName: "zenoris-users.json", token: "", autoSync: false });
+            const gInp = document.getElementById("ghGistIdInput");
+            const fInp = document.getElementById("ghFileNameInput");
+            const tInp = document.getElementById("ghTokenInput");
+            const aChk = document.getElementById("ghAutoSyncCheck");
+            if (gInp) gInp.value = cfg.gistId || "";
+            if (fInp) fInp.value = cfg.fileName || "zenoris-users.json";
+            if (tInp) tInp.value = cfg.token || "";
+            if (aChk) aChk.checked = Boolean(cfg.autoSync);
+        }
+
+        function saveGitHubConfig() {
+            const gistId = (document.getElementById("ghGistIdInput")?.value || "").trim();
+            const fileName = (document.getElementById("ghFileNameInput")?.value || "zenoris-users.json").trim() || "zenoris-users.json";
+            const token = (document.getElementById("ghTokenInput")?.value || "").trim();
+            const autoSync = Boolean(document.getElementById("ghAutoSyncCheck")?.checked);
+            const cfg = { gistId, fileName, token, autoSync };
+            localStorage.setItem("zenoris_gh_backup_cfg", JSON.stringify(cfg));
+            return cfg;
+        }
+
+        function setGhStatus(text, isErr = false) {
+            const el = document.getElementById("ghBackupStatus");
+            if (!el) return;
+            el.textContent = text;
+            el.style.color = isErr ? "#ff9aa7" : "#6ef2a5";
+        }
+
+        async function backupUsersToGitHub(silent = false) {
+            if (!currentAccount.isAdmin) return;
+            const cfg = saveGitHubConfig();
+            const payload = JSON.stringify({
+                updatedAt: new Date().toISOString(),
+                users: adminUsersCache
+            }, null, 2);
+
+            if (connection.state === signalR.HubConnectionState.Connected) {
+                try {
+                    await connection.invoke("AdminSyncGitHubUsers", cfg.gistId, cfg.fileName, payload);
+                } catch (e) {}
+            }
+
+            if (!cfg.gistId || !cfg.token) {
+                if (!silent) setGhStatus("Yerel/hub yedekleme tetiklendi. Gist ID + Token girersen doğrudan Gist'e de yazılır.");
+                return;
+            }
+
+            try {
+                const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, {
+                    method: "PATCH",
+                    headers: {
+                        "Authorization": `Bearer ${cfg.token}`,
+                        "Accept": "application/vnd.github+json",
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        files: {
+                            [cfg.fileName]: { content: payload }
+                        }
+                    })
+                });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                if (!silent) setGhStatus(`✓ ${adminUsersCache.length} üye GitHub Gist (${cfg.fileName}) üzerine yedeklendi.`);
+            } catch (err) {
+                if (!silent) setGhStatus(`GitHub Gist yedekleme hatası: ${err.message}`, true);
+            }
+        }
+
+        async function restoreUsersFromGitHub() {
+            if (!currentAccount.isAdmin) return;
+            const cfg = saveGitHubConfig();
+
+            if (!cfg.gistId) {
+                setGhStatus("Önce bir Gist ID girin.", true);
+                return;
+            }
+
+            try {
+                const headers = { "Accept": "application/vnd.github+json" };
+                if (cfg.token) headers["Authorization"] = `Bearer ${cfg.token}`;
+
+                const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.gistId)}`, { headers });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const data = await resp.json();
+                const fileObj = data.files && (data.files[cfg.fileName] || Object.values(data.files)[0]);
+                if (!fileObj || !fileObj.content) throw new Error("Gist içinde JSON dosyası bulunamadı.");
+
+                const parsed = JSON.parse(fileObj.content);
+                const users = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.users) ? parsed.users : []);
+
+                if (connection.state === signalR.HubConnectionState.Connected) {
+                    try {
+                        await connection.invoke("AdminRestoreGitHubUsers", users);
+                    } catch (e) {
+                        for (const u of users) {
+                            if (u && u.username) {
+                                try {
+                                    await connection.invoke(
+                                        "AdminAddUser",
+                                        u.username,
+                                        u.email || "",
+                                        u.password || "1234",
+                                        u.securityQuestion || "Soru",
+                                        u.securityAnswer || "Cevap",
+                                        u.roleName || "Uye",
+                                        Boolean(u.isAdmin)
+                                    );
+                                } catch (ex) {}
+                            }
+                        }
+                    }
+                    await requestAdminData();
+                }
+
+                setGhStatus(`✓ GitHub'dan ${users.length} üye kaydı okundu ve geri yüklendi.`);
+            } catch (err) {
+                setGhStatus(`Geri yükleme hatası: ${err.message}`, true);
+            }
+        }
+
+        function downloadUsersJsonLocal() {
+            const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), users: adminUsersCache }, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "zenoris-users-backup.json";
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        /* ==================== ADMİN KULLANICI EKLE / SİL ==================== */
+        async function addUserFromAdmin() {
+            if (!currentAccount.isAdmin || connection.state !== signalR.HubConnectionState.Connected) return;
+            const username = (document.getElementById("newUserNameInput")?.value || "").trim();
+            const password = document.getElementById("newUserPassInput")?.value || "";
+            const email = (document.getElementById("newUserEmailInput")?.value || "").trim();
+            const roleName = document.getElementById("newUserRoleSelect")?.value || "Uye";
+            const secQ = (document.getElementById("newUserSecQInput")?.value || "").trim();
+            const secA = (document.getElementById("newUserSecAInput")?.value || "").trim();
+
+            if (!username || password.length < 4) {
+                document.getElementById("admFeedback").textContent = "Kullanıcı adı ve en az 4 karakter şifre gerekli.";
+                return;
+            }
+
+            try {
+                await connection.invoke("AdminAddUser", username, email, password, secQ, secA, roleName, roleName === "Admin");
+            } catch (e) {
+                await connection.invoke("AdminUpdateUser", username, email, secQ, secA, password, roleName, roleName === "Admin", false, "", false, false, "", false);
+            }
+
+            document.getElementById("newUserNameInput").value = "";
+            document.getElementById("newUserPassInput").value = "";
+            document.getElementById("newUserEmailInput").value = "";
+            document.getElementById("newUserSecQInput").value = "";
+            document.getElementById("newUserSecAInput").value = "";
+            selectedAdminUsername = username;
+            document.getElementById("admFeedback").textContent = `✓ "${username}" kullanıcısı eklendi.`;
+
+            if (document.getElementById("ghAutoSyncCheck")?.checked) {
+                await backupUsersToGitHub(true);
+            }
+        }
+
+        async function deleteUserByNameFromAdmin(uname, ev) {
+            if (ev) ev.stopPropagation();
+            if (!currentAccount.isAdmin || !uname || connection.state !== signalR.HubConnectionState.Connected) return;
+            const ok = confirm(`"${uname}" kullanıcısını kalıcı olarak silmek istediğinize emin misiniz?`);
+            if (!ok) return;
+
+            try {
+                await connection.invoke("AdminDeleteUser", uname);
+            } catch (e) {
+                await connection.invoke("AdminUpdateUser", uname, "", "", "", "", "Uye", false, true, "Silindi", true, true, "Silindi", false);
+            }
+
+            if (selectedAdminUsername === uname) selectedAdminUsername = "";
+            document.getElementById("admFeedback").textContent = `✓ "${uname}" kullanıcısı silindi.`;
+
+            if (document.getElementById("ghAutoSyncCheck")?.checked) {
+                await backupUsersToGitHub(true);
+            }
+        }
+
+        async function deleteSelectedUserFromAdmin() {
+            if (!selectedAdminUsername) return;
+            await deleteUserByNameFromAdmin(selectedAdminUsername);
+        }
+
         async function openAdminPanel() {
             if (!currentAccount.isAdmin) return;
             document.getElementById("adminModal").classList.add("open");
+            loadGitHubConfig();
             renderAdminChannelsList();
             await requestAdminData();
         }
@@ -2562,18 +2788,13 @@
             const tbody = document.getElementById("adminUsersTbody");
             tbody.innerHTML = adminUsersCache.map(u => {
                 const statusText = u.isBanned ? "🚫 YASAKLI" : (u.isAdmin ? "🛡️ ADMIN" : "✅ ÜYE");
-                const restricts = [];
-                if (u.muteChat) restricts.push("Susturulmuş");
-                if (u.muteVoice) restricts.push("Ses Kısıtlı");
-                if (u.restrictionNote) restricts.push(u.restrictionNote);
-                const rText = restricts.length > 0 ? restricts.join(", ") : "-";
                 const selClass = u.username === selectedAdminUsername ? "selected" : "";
                 return `<tr class="${selClass}" onclick="selectAdminUser('${escapeJsAttr(u.username)}')">
                     <td><strong>${escapeHtml(u.username)}</strong></td>
                     <td>${escapeHtml(u.roleName || (u.isAdmin ? "Admin" : "Uye"))}</td>
-                    <td>${escapeHtml(u.lastIp || "-")} / ${escapeHtml(u.registerIp || "-")}</td>
+                    <td>${escapeHtml(u.email || "-")}</td>
                     <td>${statusText}</td>
-                    <td>${escapeHtml(rText)}</td>
+                    <td><button class="mini-btn danger" type="button" onclick="deleteUserByNameFromAdmin('${escapeJsAttr(u.username)}', event)">Sil</button></td>
                 </tr>`;
             }).join("");
         }
@@ -2634,6 +2855,10 @@
             document.getElementById("admNewPass").value = "";
             document.getElementById("admSecA").value = "";
             document.getElementById("admFeedback").textContent = "✓ Kaydedildi.";
+
+            if (document.getElementById("ghAutoSyncCheck")?.checked) {
+                await backupUsersToGitHub(true);
+            }
         }
 
         async function unbanSelectedIp() {
@@ -3843,6 +4068,72 @@
             }
         });
 
+        /* ==================== SERVICE WORKER & WEB PUSH ==================== */
+        let swRegistration = null;
+        let vapidPublicKeyCache = "";
+
+        function urlBase64ToUint8Array(base64String) {
+            const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+            const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+            const rawData = window.atob(base64);
+            return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
+        }
+
+        async function registerServiceWorkerAndPush() {
+            if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+
+            try {
+                swRegistration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+
+                navigator.serviceWorker.addEventListener("message", (event) => {
+                    if (event.data && event.data.type === "OPEN_CHANNEL" && event.data.channel) {
+                        selectChannel(event.data.channel);
+                    }
+                });
+
+                if (Notification.permission === "default") {
+                    await Notification.requestPermission();
+                }
+
+                if (Notification.permission !== "granted") return;
+
+                if (!vapidPublicKeyCache) {
+                    const resp = await fetch("/api/push/vapid-public-key", {
+                        headers: { "ngrok-skip-browser-warning": "true" }
+                    });
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        vapidPublicKeyCache = data.publicKey || "";
+                    }
+                }
+
+                if (!vapidPublicKeyCache) return;
+
+                let subscription = await swRegistration.pushManager.getSubscription();
+                if (!subscription) {
+                    subscription = await swRegistration.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: urlBase64ToUint8Array(vapidPublicKeyCache)
+                    });
+                }
+
+                const subscribedChannels = Object.keys(notifyChannels).filter(ch => notifyChannels[ch] !== false);
+
+                await fetch("/api/push/subscribe", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "ngrok-skip-browser-warning": "true"
+                    },
+                    body: JSON.stringify({
+                        username: getNick() || "guest",
+                        channels: subscribedChannels.length > 0 ? subscribedChannels : ["genel"],
+                        subscription: subscription.toJSON()
+                    })
+                });
+            } catch (err) {}
+        }
+
         async function attemptAutoLoginIfRemembered() {
             const saved = getRememberedSession();
             if (!saved || !saved.username || !saved.password) return;
@@ -3885,6 +4176,7 @@
         renderMessages(true);
         renderUnreadBadges();
         refreshAudioDevices();
+        registerServiceWorkerAndPush();
         startConnection();
     </script>
 </body>
