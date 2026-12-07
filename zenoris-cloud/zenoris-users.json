@@ -1,46 +1,30 @@
 [
   {
     "username": "admin",
+    "password": "admin123",
     "email": "admin@zenoris.local",
-    "passwordHash": "OrnekBase64PasswordHashDegeri==",
-    "passwordSalt": "OrnekBase64SaltDegeri==",
-    "securityQuestion": "Varsayılan sistem anahtarı nedir?",
-    "securityAnswerHash": "OrnekBase64AnswerHashDegeri==",
-    "inviteCodeUsed": "SYSTEM",
     "roleName": "Admin",
-    "bio": "Sistem Yöneticisi",
-    "avatarUrl": "",
     "isAdmin": true,
     "isBanned": false,
-    "banReason": "",
-    "muteChat": false,
-    "muteVoice": false,
-    "restrictionNote": "",
-    "registerIp": "local",
-    "lastIp": "local",
-    "createdAt": "2026-12-05 22:00",
-    "lastLoginAt": "2026-12-08 01:50"
-  },
-  {
-    "username": "ornek_uye",
-    "email": "uye@example.com",
-    "passwordHash": "OrnekUyePasswordHashDegeri==",
-    "passwordSalt": "OrnekUyeSaltDegeri==",
-    "securityQuestion": "İlk evcil hayvanımın adı?",
-    "securityAnswerHash": "OrnekUyeAnswerHashDegeri==",
-    "inviteCodeUsed": "ZEN-VIP-2026",
-    "roleName": "Uye",
-    "bio": "",
+    "securityQuestion": "Varsayılan sistem anahtarı nedir?",
+    "securityAnswer": "zenoris",
+    "bio": "Sistem Yöneticisi",
     "avatarUrl": "",
+    "inviteCodeUsed": "SYSTEM"
+  }
+]
+[
+  {
+    "username": "zenoris",
+    "password": "123456",
+    "email": "admin@zenoris.local",
+    "roleName": "Uye",
     "isAdmin": false,
     "isBanned": false,
-    "banReason": "",
-    "muteChat": false,
-    "muteVoice": false,
-    "restrictionNote": "",
-    "registerIp": "cloud",
-    "lastIp": "cloud",
-    "createdAt": "2026-12-06 14:20",
-    "lastLoginAt": "2026-12-07 19:10"
+    "securityQuestion": "Varsayılan sistem anahtarı nedir?",
+    "securityAnswer": "zenoris",
+    "bio": "Normal Üye",
+    "avatarUrl": "",
+    "inviteCodeUsed": "SYSTEM"
   }
 ]
