@@ -1,221 +1,348 @@
-﻿Imports System
-Imports System.Collections.Concurrent
-Imports System.Collections.Generic
-Imports System.IO
-Imports System.Linq
-Imports System.Net.Http
-Imports System.Security.Cryptography
-Imports System.Text
-Imports System.Text.Json
-Imports System.Threading
-Imports System.Threading.Tasks
-Imports System.Windows.Forms
-Imports Microsoft.AspNetCore.Builder
-Imports Microsoft.AspNetCore.Hosting
-Imports Microsoft.AspNetCore.Http
-Imports Microsoft.AspNetCore.SignalR
-Imports Microsoft.Extensions.DependencyInjection
-Imports Microsoft.Extensions.Hosting
-Imports Microsoft.Extensions.Logging
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.Sqlite;
+using System.Collections.Concurrent;
+using System.Text.Json;
 
-Namespace Zenoris.Server
+namespace ZenorisServer;
 
-    Public Class ChatMessageItem
-        Public Property channel As String
-        Public Property senderName As String
-        Public Property message As String
-        Public Property timeText As String
-    End Class
+public record RegisteredMemberDto(
+    string Username,
+    string RoleName,
+    string Bio,
+    string AvatarUrl,
+    bool IsAdmin
+);
 
-    Public Class FriendRequestItem
-        Public Property requestId As String
-        Public Property fromUser As String
-        Public Property toUser As String
-    End Class
+public class ChatHub : Hub
+{
+    private const string DbConnectionString = "Data Source=zenoris.db";
+    private static readonly ConcurrentDictionary<string, HashSet<string>> OnlineUsers = new(StringComparer.OrdinalIgnoreCase);
+    private static Func<IEnumerable<RegisteredMemberDto>>? _memberProvider;
 
-    Public Class InviteCodeRecord
-        Public Property code As String
-        Public Property createdBy As String
-        Public Property maxUses As Integer
-        Public Property usedCount As Integer
-        Public Property createdAt As String
-        Public Property isActive As Boolean = True
-    End Class
+    public static void ConfigureMemberProvider(Func<IEnumerable<RegisteredMemberDto>> provider)
+    {
+        _memberProvider = provider;
+    }
 
-    Public Class RoleDefinitionRecord
-        Public Property name As String
-        Public Property writeAllChannels As Boolean = False
-        Public Property allowedWriteChannels As New List(Of String)()
-        Public Property canVoice As Boolean = False
-        Public Property isDefaultMemberRole As Boolean = False
-    End Class
+    public static void EnsureDatabaseSchema()
+    {
+        using var db = new SqliteConnection(DbConnectionString);
+        db.Open();
 
-    Public Class UserAccountRecord
-        Public Property username As String
-        Public Property email As String
-        Public Property passwordHash As String
-        Public Property passwordSalt As String
-        Public Property securityQuestion As String
-        Public Property securityAnswerHash As String
-        Public Property inviteCodeUsed As String = ""
-        Public Property roleName As String = "Uye"
-        Public Property isAdmin As Boolean = False
-        Public Property isBanned As Boolean = False
-        Public Property banReason As String = ""
-        Public Property muteChat As Boolean = False
-        Public Property muteVoice As Boolean = False
-        Public Property restrictionNote As String = ""
-        Public Property registerIp As String = ""
-        Public Property lastIp As String = ""
-        Public Property createdAt As String = ""
-        Public Property lastLoginAt As String = ""
-    End Class
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = @"
+            CREATE TABLE IF NOT EXISTS Messages (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                RoomId TEXT NOT NULL,
+                Sender TEXT NOT NULL,
+                Content TEXT NOT NULL,
+                ReplyToId INTEGER NULL,
+                ReplyPreview TEXT NULL,
+                ReactionsJson TEXT NOT NULL DEFAULT '{}',
+                CreatedAt TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_Messages_RoomId_Id ON Messages (RoomId, Id);
+        ";
+        cmd.ExecuteNonQuery();
+    }
 
-    Public Class AdminUserView
-        Public Property username As String
-        Public Property email As String
-        Public Property securityQuestion As String
-        Public Property inviteCodeUsed As String
-        Public Property roleName As String
-        Public Property isAdmin As Boolean
-        Public Property isBanned As Boolean
-        Public Property banReason As String
-        Public Property muteChat As Boolean
-        Public Property muteVoice As Boolean
-        Public Property restrictionNote As String
-        Public Property registerIp As String
-        Public Property lastIp As String
-        Public Property createdAt As String
-        Public Property lastLoginAt As String
-    End Class
+    public async Task RegisterPresence(string username)
+    {
+        if (string.IsNullOrWhiteSpace(username)) return;
+        string cleanName = username.Trim();
+        Context.Items["username"] = cleanName;
 
-    Public Class EffectivePermissionsPayload
-        Public Property roleName As String
-        Public Property writeAllChannels As Boolean
-        Public Property allowedWriteChannels As String()
-        Public Property canVoice As Boolean
-        Public Property isAdmin As Boolean
-        Public Property muteChat As Boolean
-        Public Property muteVoice As Boolean
-        Public Property restrictionNote As String
-    End Class
+        OnlineUsers.AddOrUpdate(cleanName,
+            _ => new HashSet<string> { Context.ConnectionId },
+            (_, set) =>
+            {
+                lock (set)
+                {
+                    set.Add(Context.ConnectionId);
+                }
+                return set;
+            });
 
-    Public Class AuthResultPayload
-        Public Property ok As Boolean
-        Public Property message As String
-        Public Property username As String
-        Public Property email As String
-        Public Property securityQuestion As String
-        Public Property roleName As String
-        Public Property writeAllChannels As Boolean
-        Public Property allowedWriteChannels As String()
-        Public Property canVoice As Boolean
-        Public Property isAdmin As Boolean
-        Public Property muteChat As Boolean
-        Public Property muteVoice As Boolean
-        Public Property restrictionNote As String
-        Public Property clientIp As String
-    End Class
+        await BroadcastMemberList();
+    }
 
-    Public Class ChatHub
-        Inherits Hub
-
-        Private Const MaxHistoryPerChannel As Integer = 100
-        Private Shared ReadOnly HistoryFilePath As String = Path.Combine(AppContext.BaseDirectory, "zenoris-history.json")
-        Private Shared ReadOnly UsersFilePath As String = Path.Combine(AppContext.BaseDirectory, "zenoris-users.json")
-        Private Shared ReadOnly InvitesFilePath As String = Path.Combine(AppContext.BaseDirectory, "zenoris-invites.json")
-        Private Shared ReadOnly ChannelsFilePath As String = Path.Combine(AppContext.BaseDirectory, "zenoris-channels.json")
-        Private Shared ReadOnly RolesFilePath As String = Path.Combine(AppContext.BaseDirectory, "zenoris-roles.json")
-
-        Private Shared ReadOnly ConnectedUsers As New ConcurrentDictionary(Of String, String)()
-        Private Shared ReadOnly AuthenticatedConnections As New ConcurrentDictionary(Of String, String)()
-        Private Shared ReadOnly ConnectionIps As New ConcurrentDictionary(Of String, String)()
-        Private Shared ReadOnly AfkConnections As New ConcurrentDictionary(Of String, Boolean)()
-        Private Shared ReadOnly SpeakingConnections As New ConcurrentDictionary(Of String, Boolean)()
-        Private Shared ReadOnly VoiceUsers As New ConcurrentDictionary(Of String, String)()
-        Private Shared ReadOnly ChannelHistories As New ConcurrentDictionary(Of String, List(Of ChatMessageItem))(StringComparer.OrdinalIgnoreCase)
-        Private Shared ReadOnly PendingRequests As New ConcurrentDictionary(Of String, FriendRequestItem)()
-        Private Shared ReadOnly UserAccounts As New ConcurrentDictionary(Of String, UserAccountRecord)(StringComparer.OrdinalIgnoreCase)
-        Private Shared ReadOnly InviteCodes As New ConcurrentDictionary(Of String, InviteCodeRecord)(StringComparer.OrdinalIgnoreCase)
-        Private Shared ReadOnly RoleDefinitions As New ConcurrentDictionary(Of String, RoleDefinitionRecord)(StringComparer.OrdinalIgnoreCase)
-        Private Shared ReadOnly BannedIps As New ConcurrentDictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
-        Private Shared ReadOnly HistoryLock As New Object()
-        Private Shared ReadOnly AccountsLock As New Object()
-        Private Shared ReadOnly InvitesLock As New Object()
-        Private Shared ReadOnly RolesLock As New Object()
-
-        Shared Sub New()
-            ChannelHistories("genel") = New List(Of ChatMessageItem) From {
-                New ChatMessageItem With {
-                    .channel = "genel",
-                    .senderName = "Zenoris",
-                    .message = "Zenoris - Ses & Sohbet sunucusuna bağlandı.",
-                    .timeText = ""
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (Context.Items.TryGetValue("username", out var uObj) && uObj is string username)
+        {
+            if (OnlineUsers.TryGetValue(username, out var set))
+            {
+                lock (set)
+                {
+                    set.Remove(Context.ConnectionId);
+                    if (set.Count == 0)
+                    {
+                        OnlineUsers.TryRemove(username, out _);
+                    }
                 }
             }
-            ChannelHistories("sohbet-odası") = New List(Of ChatMessageItem)()
-            LoadRolesFromDisk()
-            LoadChannelsFromDisk()
-            LoadHistoryFromDisk()
-            LoadAccountsFromDisk()
-            LoadInvitesFromDisk()
-        End Sub
+            await BroadcastMemberList();
+        }
 
-        Private Shared Function GenerateSalt() As String
-            Dim bytes(15) As Byte
-            RandomNumberGenerator.Fill(bytes)
-            Return Convert.ToBase64String(bytes)
-        End Function
+        await base.OnDisconnectedAsync(exception);
+    }
 
-        Private Shared Function HashWithSalt(plainText As String, salt As String) As String
-            Using sha = SHA256.Create()
-                Dim combined = Encoding.UTF8.GetBytes($"{salt}:{plainText}")
-                Dim hash = sha.ComputeHash(combined)
-                Return Convert.ToBase64String(hash)
-            End Using
-        End Function
+    public async Task BroadcastMemberList()
+    {
+        var rawMembers = _memberProvider?.Invoke() ?? Enumerable.Empty<RegisteredMemberDto>();
+        var knownMap = new Dictionary<string, RegisteredMemberDto>(StringComparer.OrdinalIgnoreCase);
 
-        Private Shared Function NormalizeAnswer(ans As String) As String
-            Return If(ans, "").Trim().ToLowerInvariant()
-        End Function
+        foreach (var m in rawMembers)
+        {
+            if (!string.IsNullOrWhiteSpace(m.Username))
+            {
+                knownMap[m.Username.Trim()] = m;
+            }
+        }
 
-        Private Shared Function NormalizeChannelSlug(rawName As String) As String
-            Dim s = If(rawName, "").Trim().ToLowerInvariant()
-            While s.Contains("  ")
-                s = s.Replace("  ", " ")
-            End While
-            Return s.Replace(" ", "-")
-        End Function
+        foreach (var onlineName in OnlineUsers.Keys)
+        {
+            if (!knownMap.ContainsKey(onlineName))
+            {
+                knownMap[onlineName] = new RegisteredMemberDto(onlineName, "Üye", "", "", false);
+            }
+        }
 
-        Private Shared Function IsProtectedChannel(channelName As String) As Boolean
-            Return String.Equals(channelName, "genel", StringComparison.OrdinalIgnoreCase) OrElse
-                   String.Equals(channelName, "sohbet-odası", StringComparison.OrdinalIgnoreCase)
-        End Function
+        var members = knownMap.Values
+            .Select(u => new
+            {
+                username = u.Username,
+                roleName = string.IsNullOrWhiteSpace(u.RoleName) ? "Üye" : u.RoleName,
+                bio = u.Bio ?? "",
+                avatarUrl = u.AvatarUrl ?? "",
+                isAdmin = u.IsAdmin,
+                isOnline = OnlineUsers.ContainsKey(u.Username)
+            })
+            .OrderByDescending(x => x.isOnline)
+            .ThenByDescending(x => x.isAdmin)
+            .ThenBy(x => x.username)
+            .ToList();
 
-        Private Shared Function GetOrderedChannelNames() As String()
-            SyncLock HistoryLock
-                Dim baseOrder = New List(Of String) From {"genel", "sohbet-odası"}
-                For Each k In ChannelHistories.Keys
-                    If Not baseOrder.Contains(k, StringComparer.OrdinalIgnoreCase) Then
-                        baseOrder.Add(k)
-                    End If
-                Next
-                Return baseOrder.ToArray()
-            End SyncLock
-        End Function
+        await Clients.All.SendAsync("UpdateMemberList", members);
+    }
 
-        Private Shared Sub LoadRolesFromDisk()
-            SyncLock RolesLock
-                Try
-                    If File.Exists(RolesFilePath) Then
-                        Dim raw = File.ReadAllText(RolesFilePath)
-                        If Not String.IsNullOrWhiteSpace(raw) Then
-                            Dim list = JsonSerializer.Deserialize(Of List(Of RoleDefinitionRecord))(raw)
-                            If list IsNot Nothing Then
-                                For Each r In list
-                                    If r IsNot Nothing AndAlso Not String.IsNullOrWhiteSpace(r.name) Then
-                                        If r.allowedWriteChannels Is Nothing Then r.allowedWriteChannels = New List(Of String)()
-                                        RoleDefinitions(r.name.Trim()) = r
+    public async Task JoinRoom(string roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId)) return;
+        string cleanRoom = roomId.Trim();
+        await Groups.AddToGroupAsync(Context.ConnectionId, cleanRoom);
+        var history = LoadRoomHistory(cleanRoom, 50);
+        await Clients.Caller.SendAsync("LoadRoomHistory", cleanRoom, history);
+    }
+
+    public static string GetDmRoomId(string userA, string userB)
+    {
+        var pair = new[] { userA.Trim().ToLowerInvariant(), userB.Trim().ToLowerInvariant() };
+        Array.Sort(pair, StringComparer.Ordinal);
+        return $"dm_{pair[0]}_{pair[1]}";
+    }
+
+    public async Task OpenDirectMessage(string targetUsername)
+    {
+        var sender = Context.Items["username"]?.ToString();
+        if (string.IsNullOrWhiteSpace(sender) || string.IsNullOrWhiteSpace(targetUsername)) return;
+
+        string cleanTarget = targetUsername.Trim();
+        string dmRoom = GetDmRoomId(sender, cleanTarget);
+        await Groups.AddToGroupAsync(Context.ConnectionId, dmRoom);
+
+        var history = LoadRoomHistory(dmRoom, 50);
+        await Clients.Caller.SendAsync("DmOpened", new
+        {
+            roomId = dmRoom,
+            targetUser = cleanTarget,
+            history
+        });
+    }
+
+    public async Task SendMessage(string roomId, string content, long? replyToId = null, string? replyPreview = null)
+    {
+        var sender = Context.Items["username"]?.ToString();
+        if (string.IsNullOrWhiteSpace(sender) || string.IsNullOrWhiteSpace(roomId) || string.IsNullOrWhiteSpace(content))
+            return;
+
+        string cleanRoom = roomId.Trim();
+        string cleanContent = content.Trim();
+        string? cleanPreview = string.IsNullOrWhiteSpace(replyPreview) ? null : replyPreview.Trim();
+        string createdAt = DateTime.Now.ToString("HH:mm");
+
+        long msgId = SaveMessageToDb(cleanRoom, sender, cleanContent, replyToId, cleanPreview, createdAt);
+
+        var payload = new
+        {
+            id = msgId,
+            roomId = cleanRoom,
+            sender,
+            content = cleanContent,
+            replyToId,
+            replyPreview = cleanPreview,
+            reactions = new Dictionary<string, List<string>>(),
+            createdAt
+        };
+
+        await Clients.Group(cleanRoom).SendAsync("ReceiveMessage", payload);
+
+        if (cleanRoom.StartsWith("dm_", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = cleanRoom[3..].Split('_', 2);
+            var receiver = parts.FirstOrDefault(p => !p.Equals(sender, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(receiver) && OnlineUsers.TryGetValue(receiver, out var connIds))
+            {
+                List<string> targets;
+                lock (connIds) { targets = connIds.ToList(); }
+                await Clients.Clients(targets).SendAsync("NewDmNotification", new
+                {
+                    from = sender,
+                    roomId = cleanRoom,
+                    preview = cleanContent
+                });
+            }
+        }
+    }
+
+    public async Task ToggleReaction(string roomId, long messageId, string emoji)
+    {
+        var username = Context.Items["username"]?.ToString();
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(roomId) || string.IsNullOrWhiteSpace(emoji))
+            return;
+
+        var updatedReactions = ToggleReactionInDb(messageId, emoji.Trim(), username);
+        await Clients.Group(roomId.Trim()).SendAsync("ReactionUpdated", new
+        {
+            roomId = roomId.Trim(),
+            messageId,
+            reactions = updatedReactions
+        });
+    }
+
+    public async Task SendTyping(string roomId)
+    {
+        var username = Context.Items["username"]?.ToString();
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(roomId)) return;
+        await Clients.OthersInGroup(roomId.Trim()).SendAsync("UserTyping", new
+        {
+            roomId = roomId.Trim(),
+            username
+        });
+    }
+
+    public async Task NotifyScreenShareState(string voiceRoomId, bool isSharing)
+    {
+        var username = Context.Items["username"]?.ToString();
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(voiceRoomId)) return;
+        await Clients.OthersInGroup(voiceRoomId.Trim()).SendAsync("PeerScreenShareChanged", new
+        {
+            username,
+            isSharing
+        });
+    }
+
+    private static long SaveMessageToDb(string roomId, string sender, string content, long? replyToId, string? replyPreview, string createdAt)
+    {
+        EnsureDatabaseSchema();
+        using var db = new SqliteConnection(DbConnectionString);
+        db.Open();
+
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = @"
+            INSERT INTO Messages (RoomId, Sender, Content, ReplyToId, ReplyPreview, ReactionsJson, CreatedAt)
+            VALUES ($r, $s, $c, $rid, $rp, '{}', $t);
+            SELECT last_insert_rowid();";
+        cmd.Parameters.AddWithValue("$r", roomId);
+        cmd.Parameters.AddWithValue("$s", sender);
+        cmd.Parameters.AddWithValue("$c", content);
+        cmd.Parameters.AddWithValue("$rid", (object?)replyToId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$rp", (object?)replyPreview ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$t", createdAt);
+
+        return (long)(cmd.ExecuteScalar() ?? 0L);
+    }
+
+    private static Dictionary<string, List<string>> ToggleReactionInDb(long messageId, string emoji, string username)
+    {
+        EnsureDatabaseSchema();
+        using var db = new SqliteConnection(DbConnectionString);
+        db.Open();
+
+        using var sel = db.CreateCommand();
+        sel.CommandText = "SELECT ReactionsJson FROM Messages WHERE Id = $id";
+        sel.Parameters.AddWithValue("$id", messageId);
+        var json = sel.ExecuteScalar()?.ToString() ?? "{}";
+
+        var dict = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(json)
+                   ?? new Dictionary<string, List<string>>();
+
+        if (!dict.TryGetValue(emoji, out var users))
+        {
+            users = new List<string>();
+            dict[emoji] = users;
+        }
+
+        if (users.Contains(username))
+            users.Remove(username);
+        else
+            users.Add(username);
+
+        if (users.Count == 0)
+            dict.Remove(emoji);
+
+        using var upd = db.CreateCommand();
+        upd.CommandText = "UPDATE Messages SET ReactionsJson = $j WHERE Id = $id";
+        upd.Parameters.AddWithValue("$j", JsonSerializer.Serialize(dict));
+        upd.Parameters.AddWithValue("$id", messageId);
+        upd.ExecuteNonQuery();
+
+        return dict;
+    }
+
+    private static List<object> LoadRoomHistory(string roomId, int limit)
+    {
+        EnsureDatabaseSchema();
+        var list = new List<object>();
+
+        using var db = new SqliteConnection(DbConnectionString);
+        db.Open();
+
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = @"
+            SELECT Id, RoomId, Sender, Content, ReplyToId, ReplyPreview, ReactionsJson, CreatedAt
+            FROM Messages
+            WHERE RoomId = $r
+            ORDER BY Id DESC
+            LIMIT $lim";
+        cmd.Parameters.AddWithValue("$r", roomId);
+        cmd.Parameters.AddWithValue("$lim", limit);
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var reactionsJson = reader.IsDBNull(6) ? "{}" : reader.GetString(6);
+            var reactions = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(reactionsJson)
+                            ?? new Dictionary<string, List<string>>();
+
+            list.Add(new
+            {
+                id = reader.GetInt64(0),
+                roomId = reader.GetString(1),
+                sender = reader.GetString(2),
+                content = reader.GetString(3),
+                replyToId = reader.IsDBNull(4) ? (long?)null : reader.GetInt64(4),
+                replyPreview = reader.IsDBNull(5) ? null : reader.GetString(5),
+                reactions,
+                createdAt = reader.GetString(7)
+            });
+        }
+
+        list.Reverse();
+        return list;
+    }
+}
+                          RoleDefinitions(r.name.Trim()) = r
                                     End If
                                 Next
                             End If
