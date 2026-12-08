@@ -1,346 +1,116 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#14171d" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Zenoris" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/zenoris-icon.png" />
-    <title>Zenoris - Ses &amp; Sohbet</title>
-    <link rel="icon" type="image/png" href="/zenoris-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/theme.css" />
-    <style>
-        * {
-            box-sizing: border-box;
-        }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zenoris</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="discord-layout">
+    <!-- 1. SOL SÜTUN: Kanallar, DM Listesi ve Alt Profil Barı -->
+    <aside class="sidebar-left">
+      <div class="server-header">
+        <span>ZENORIS</span>
+        <button id="btnOpenAdmin" class="icon-btn" type="button" title="Admin Paneli">⚙️</button>
+      </div>
 
-        body {
-            margin: 0;
-            font-family: 'Plus Jakarta Sans', Segoe UI, Arial, sans-serif;
-            background: #14171d;
-            color: #e6ebf2;
-            display: flex;
-            width: 100vw;
-            height: 100dvh;
-            overflow: hidden;
-            font-size: clamp(12px, 1vw, 14px);
-        }
+      <div class="sidebar-scroll">
+        <div class="section-title">METİN KANALLARI</div>
+        <div id="textChannelList" class="nav-list">
+          <div class="nav-item active" data-room="genel" data-title="# genel"># genel</div>
+          <div class="nav-item" data-room="duyurular" data-title="# duyurular"># duyurular</div>
+        </div>
 
-        .sidebar {
-            width: clamp(180px, 24vw, 310px);
-            min-width: clamp(165px, 20vw, 195px);
-            background: #101318;
-            border-right: 1px solid #222834;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            overflow-y: auto;
-            flex-shrink: 0;
-        }
+        <div class="section-title">SESLİ KANALLAR</div>
+        <div id="voiceChannelList" class="nav-list">
+          <div class="nav-item voice-item" data-voice="lobby">
+            <span>🔊 Genel Sesli</span>
+            <span id="voiceStatusBadge" class="voice-tag">Bağlı değil</span>
+          </div>
+        </div>
 
-        .brand {
-            padding: clamp(8px, 1.1vw, 14px);
-            border-bottom: 1px solid #222834;
-        }
+        <div class="section-title">ÖZEL MESAJLAR (DM)</div>
+        <div id="dmList" class="nav-list"></div>
+      </div>
 
-            .brand h2 {
-                margin: 0 0 4px 0;
-                font-size: clamp(13px, 1.25vw, 16px);
-            }
+      <div class="user-dock">
+        <div class="dock-user">
+          <div class="avatar-wrap" id="myAvatarWrap">
+            <img id="myAvatar" src="/default-avatar.png" alt="Avatar" onerror="this.style.display='none'" />
+            <span class="status-dot online"></span>
+          </div>
+          <div class="dock-meta">
+            <div id="myUsername" class="dock-name">Kullanıcı</div>
+            <div id="myRole" class="dock-role">Çevrimiçi</div>
+          </div>
+        </div>
+        <div class="dock-actions">
+          <button id="btnToggleMute" type="button" title="Mikrofonu Aç/Kapat">🎙️</button>
+          <button id="btnToggleDeafen" type="button" title="Sesi Kapat">🎧</button>
+          <button id="btnShareScreen" type="button" title="Ekran Paylaş">🖥️</button>
+        </div>
+      </div>
+    </aside>
 
-        .brand-logo {
-            display: block;
-            width: 100%;
-            max-width: 210px;
-            height: auto;
-            margin: 0 auto 6px auto;
-            object-fit: contain;
-            filter: drop-shadow(0 2px 8px rgba(56, 217, 124, 0.25));
-        }
+    <!-- 2. ORTA SÜTUN: Aktif Sohbet / DM / Ekran Paylaşım Alanı -->
+    <main class="chat-main">
+      <header class="chat-header">
+        <span id="activeRoomTitle"># genel</span>
+        <span id="activeRoomTopic" class="room-topic">Sohbet, özel mesaj ve sesli iletişim</span>
+        <span id="screenShareBanner" class="share-banner hidden"></span>
+      </header>
 
-        .auth-logo {
-            display: block;
-            width: 100%;
-            max-width: 240px;
-            height: auto;
-            margin: 0 auto 10px auto;
-            object-fit: contain;
-            filter: drop-shadow(0 4px 12px rgba(56, 217, 124, 0.25));
-        }
+      <div id="screenShareContainer" class="screen-share-box hidden">
+        <video id="screenShareVideo" autoplay playsinline></video>
+        <button id="btnStopScreenShare" class="btn-danger-sm" type="button">Yayını Durdur</button>
+      </div>
 
-        .status {
-            font-size: clamp(10px, 0.95vw, 12px);
-            color: #38d97c;
-            word-break: break-word;
-        }
+      <div id="messageList" class="message-list"></div>
 
-        .section-title {
-            font-size: clamp(10px, 0.85vw, 11px);
-            letter-spacing: 0.7px;
-            color: #8b95a5;
-            padding: clamp(7px, 0.9vw, 10px) clamp(8px, 1.2vw, 14px) 4px;
-            font-weight: 700;
-        }
+      <div id="typingIndicator" class="typing-bar"></div>
 
-        .channel-btn, .voice-btn {
-            width: calc(100% - clamp(10px, 1.3vw, 16px));
-            margin: 2px clamp(5px, 0.7vw, 8px);
-            padding: clamp(5px, 0.65vw, 7px) clamp(7px, 0.9vw, 10px);
-            border: none;
-            border-radius: 6px;
-            background: transparent;
-            color: #c5cedb;
-            text-align: left;
-            cursor: pointer;
-            font-size: clamp(11px, 1.05vw, 14px);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 6px;
-        }
+      <div id="replyBar" class="reply-bar hidden">
+        <span id="replyBarText">Yanıtlanıyor...</span>
+        <button id="btnCancelReply" type="button" title="Yanıtı İptal Et">✖</button>
+      </div>
 
-            .channel-btn.active, .channel-btn:hover, .voice-btn:hover {
-                background: #1f2633;
-                color: #ffffff;
-            }
+      <div class="chat-input-wrap">
+        <input id="chatInput" type="text" placeholder="#genel kanalına mesaj gönder..." autocomplete="off" />
+        <button id="btnSendMsg" type="button">Gönder</button>
+      </div>
+    </main>
 
-            .channel-btn.read-only {
-                opacity: 0.78;
-            }
+    <!-- 3. SAĞ SÜTUN: Rol Gruplu Çevrimiçi / Çevrimdışı Üye Listesi -->
+    <aside class="sidebar-right">
+      <div id="memberListContainer" class="sidebar-scroll"></div>
+    </aside>
+  </div>
 
-            .voice-btn.active {
-                background: #1a3b2b;
-                color: #6ef2a5;
-            }
+  <!-- Kullanıcı Profil Kartı (Pop-out) -->
+  <div id="userProfileCard" class="profile-popout hidden">
+    <div class="popout-banner"></div>
+    <div class="popout-body">
+      <div class="popout-top-row">
+        <img id="popoutAvatar" class="popout-avatar" src="/default-avatar.png" alt="Avatar" onerror="this.style.display='none'" />
+        <button id="btnCloseProfileCard" class="popout-close" type="button" title="Kapat">✖</button>
+      </div>
+      <h4 id="popoutUsername">Kullanıcı</h4>
+      <span id="popoutRole" class="role-badge">Üye</span>
+      <p id="popoutBio" class="popout-bio">Biyografi yok.</p>
+      <div class="popout-dm-box">
+        <input id="popoutDmInput" type="text" placeholder="Hızlı özel mesaj gönder..." />
+        <button id="btnPopoutSendDm" type="button">Gönder</button>
+      </div>
+    </div>
+  </div>
 
-            .voice-btn.locked {
-                opacity: 0.55;
-            }
-
-        .unread-badge {
-            background: #2f6fed;
-            color: #ffffff;
-            font-size: 10px;
-            font-weight: 700;
-            padding: 1px 6px;
-            border-radius: 999px;
-            flex-shrink: 0;
-            display: none;
-        }
-
-            .unread-badge.has-unread {
-                display: inline-block;
-            }
-
-        .presence-list {
-            padding: 4px clamp(6px, 1vw, 12px) 8px;
-            display: flex;
-            flex-direction: column;
-            gap: clamp(4px, 0.5vw, 5px);
-            font-size: clamp(11px, 0.95vw, 12px);
-            color: #b5c0d0;
-        }
-
-        .presence-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 4px;
-            background: #161b23;
-            padding: clamp(4px, 0.55vw, 6px) clamp(5px, 0.7vw, 8px);
-            border-radius: 6px;
-            border: 1px solid #222a36;
-            transition: border-color 0.15s ease, box-shadow 0.15s ease;
-        }
-
-            .presence-row.speaking {
-                border-color: #38d97c;
-                box-shadow: 0 0 0 1px rgba(56, 217, 124, 0.35);
-            }
-
-        .presence-left {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .avatar-mini {
-            width: 18px;
-            height: 18px;
-            border-radius: 50%;
-            object-fit: cover;
-            flex-shrink: 0;
-            border: 1px solid #303a4b;
-        }
-
-        .user-acp {
-            color: #ffd43b !important;
-            font-weight: 600;
-        }
-
-        .acp-tag, .deaf-tag, .speaking-tag {
-            font-size: 9px;
-            border-radius: 4px;
-            padding: 0 4px;
-            flex-shrink: 0;
-        }
-
-        .acp-tag {
-            color: #ffd43b;
-            border: 1px solid #8a6d14;
-            background: rgba(255, 212, 59, 0.12);
-        }
-
-        .deaf-tag {
-            color: #ff9aa7;
-            border: 1px solid #6d2832;
-            background: rgba(255, 107, 107, 0.12);
-        }
-
-        .speaking-tag {
-            color: #6ef2a5;
-            border: 1px solid #266b47;
-            background: rgba(56, 217, 124, 0.14);
-        }
-
-        .mini-actions {
-            display: flex;
-            gap: 3px;
-            flex-shrink: 0;
-            flex-wrap: wrap;
-        }
-
-        .mini-btn {
-            border: 1px solid #2c3546;
-            background: #1e2532;
-            color: #dce4f0;
-            border-radius: 4px;
-            padding: 3px 6px;
-            font-size: clamp(9.5px, 0.85vw, 10.5px);
-            cursor: pointer;
-        }
-
-            .mini-btn:hover {
-                background: #2b3548;
-            }
-
-            .mini-btn.danger {
-                border-color: #6d2832;
-                background: #3d161d;
-                color: #ff9aa7;
-            }
-
-            .mini-btn.friend {
-                border-color: #266b47;
-                background: #143624;
-                color: #79f2b1;
-            }
-
-        .add-friend-row {
-            display: flex;
-            gap: 4px;
-            padding: 0 clamp(6px, 1vw, 12px) 8px;
-        }
-
-        .add-friend-input {
-            flex: 1;
-            min-width: 0;
-            padding: 5px 7px;
-            border-radius: 5px;
-            border: 1px solid #2a3240;
-            background: #181d26;
-            color: #fff;
-            font-size: clamp(10px, 0.9vw, 11px);
-        }
-
-        .dot-online, .dot-acp, .dot-voice, .dot-blocked, .dot-pending {
-            width: 7px;
-            height: 7px;
-            border-radius: 50%;
-            display: inline-block;
-            flex-shrink: 0;
-        }
-
-        .dot-online { background: #38d97c; }
-        .dot-acp { background: #ffd43b; }
-        .dot-voice { background: #6ef2a5; }
-        .dot-blocked { background: #ff6b6b; }
-        .dot-pending { background: #f5b942; }
-
-        .device-box {
-            padding: 0 clamp(6px, 1vw, 12px) clamp(5px, 0.7vw, 8px);
-        }
-
-            .device-box label {
-                display: block;
-                font-size: clamp(10px, 0.85vw, 11px);
-                color: #8b95a5;
-                margin-bottom: 3px;
-                font-weight: 700;
-            }
-
-        .device-select {
-            width: 100%;
-            padding: clamp(4px, 0.55vw, 6px) 7px;
-            border-radius: 5px;
-            border: 1px solid #2a3240;
-            background: #181d26;
-            color: #fff;
-            font-size: clamp(11px, 0.95vw, 12px);
-        }
-
-        .footer-bar {
-            padding: clamp(6px, 0.9vw, 10px) clamp(6px, 1vw, 12px);
-            border-top: 1px solid #222834;
-            display: flex;
-            flex-direction: column;
-            gap: clamp(4px, 0.65vw, 8px);
-            background: #0d1014;
-        }
-
-        .account-chip {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 4px;
-            background: #161b23;
-            border: 1px solid #252d3b;
-            border-radius: 6px;
-            padding: clamp(4px, 0.6vw, 6px) clamp(6px, 0.8vw, 8px);
-            font-size: clamp(10px, 0.95vw, 12px);
-            flex-wrap: wrap;
-        }
-
-        .controls-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: clamp(4px, 0.55vw, 6px);
-            flex-wrap: wrap;
-        }
-
-        .icon-btn {
-            flex: 1 1 auto;
-            min-width: 0;
-            padding: clamp(5px, 0.6vw, 7px) clamp(5px, 0.75vw, 9px);
-            border-radius: 6px;
-            border: 1px solid #2a3240;
-            background: #1c222d;
-            color: #fff;
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
+<f;
             cursor: pointer;
             font-size: clamp(10px, 0.95vw, 12px);
             white-space: nowrap;
