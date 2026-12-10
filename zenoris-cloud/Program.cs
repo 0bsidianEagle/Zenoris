@@ -97,6 +97,10 @@ app.MapPost("/api/push/subscribe", (PushSubscribeRequest req, ConcurrentDictiona
     return Results.Ok(new { ok = true });
 });
 
+ChatHub.EnsureDatabaseSchema();
+ChatHub.ConfigureMemberProvider(() => UserAccounts.Select(u =>
+    new RegisteredMemberDto(u.Username, u.RoleName, u.Bio, u.AvatarUrl, u.IsAdmin)));
+
 app.MapHub<ChatHub>("/chathub");
 
 app.Run();
