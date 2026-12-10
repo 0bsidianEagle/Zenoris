@@ -3,8 +3,6 @@ using Microsoft.Data.Sqlite;
 using System.Collections.Concurrent;
 using System.Text.Json;
 
-namespace ZenorisServer;
-
 public record RegisteredMemberDto(
     string Username,
     string RoleName,
@@ -41,8 +39,7 @@ public class ChatHub : Hub
                 ReactionsJson TEXT NOT NULL DEFAULT '{}',
                 CreatedAt TEXT NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS IX_Messages_RoomId_Id ON Messages (RoomId, Id);
-        ";
+            CREATE INDEX IF NOT EXISTS IX_Messages_RoomId_Id ON Messages (RoomId, Id);";
         cmd.ExecuteNonQuery();
     }
 
