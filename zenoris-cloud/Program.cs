@@ -4,7 +4,16 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.Sqlite;
 using WebPush;
+
+public record RegisteredMemberDto(
+    string Username,
+    string RoleName,
+    string Bio,
+    string AvatarUrl,
+    bool IsAdmin
+);
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -57,6 +66,8 @@ if (!Directory.Exists(wwwrootPath))
 
 await UserGistBackup.RestoreUsersFromGistAsync();
 ChatHub.ReloadAccountsFromDisk();
+ChatHub.EnsureDatabaseSchema();
+ChatHub.ConfigureMemberProvider(ChatHub.GetRegisteredMembersForDirectory);
 
 app.UseCors();
 app.UseDefaultFiles();
@@ -96,10 +107,6 @@ app.MapPost("/api/push/subscribe", (PushSubscribeRequest req, ConcurrentDictiona
     store[record.Endpoint] = record;
     return Results.Ok(new { ok = true });
 });
-
-ChatHub.EnsureDatabaseSchema();
-ChatHub.ConfigureMemberProvider(() => UserAccounts.Select(u =>
-    new RegisteredMemberDto(u.Username, u.RoleName, u.Bio, u.AvatarUrl, u.IsAdmin)));
 
 app.MapHub<ChatHub>("/chathub");
 
@@ -342,6 +349,7 @@ public sealed class FriendRequestItem
 public sealed class ChatHub : Hub
 {
     private const int MaxHistoryPerChannel = 100;
+    private const string DbConnectionString = "Data Source=zenoris.db";
 
     private static readonly string HistoryFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-history.json");
     private static readonly string UsersFilePath = Path.Combine(AppContext.BaseDirectory, "zenoris-users.json");
@@ -368,6 +376,7 @@ public sealed class ChatHub : Hub
     private static readonly object InvitesLock = new();
     private static readonly object RolesLock = new();
 
+    private static Func<IEnumerable<RegisteredMemberDto>>? _memberProvider;
     private readonly WebPushService _webPushService;
 
     public ChatHub(WebPushService webPushService)
@@ -400,6 +409,54 @@ public sealed class ChatHub : Hub
     public static void ReloadAccountsFromDisk()
     {
         LoadAccountsFromDisk();
+    }
+
+    public static void ConfigureMemberProvider(Func<IEnumerable<RegisteredMemberDto>> provider)
+    {
+        _memberProvider = provider;
+    }
+
+    public static IEnumerable<RegisteredMemberDto> GetRegisteredMembersForDirectory()
+    {
+        lock (AccountsLock)
+        {
+            return UserAccounts.Values
+                .Where(u => !u.isBanned)
+                .Select(u => new RegisteredMemberDto(
+                    u.username,
+                    string.IsNullOrWhiteSpace(u.roleName) ? (u.isAdmin ? "Admin" : "Uye") : u.roleName,
+                    u.bio ?? "",
+                    u.avatarUrl ?? "",
+                    u.isAdmin))
+                .ToList();
+        }
+    }
+
+    public static void EnsureDatabaseSchema()
+    {
+        try
+        {
+            using var db = new SqliteConnection(DbConnectionString);
+            db.Open();
+
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = @"
+                CREATE TABLE IF NOT EXISTS Messages (
+                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    RoomId TEXT NOT NULL,
+                    Sender TEXT NOT NULL,
+                    Content TEXT NOT NULL,
+                    ReplyToId INTEGER NULL,
+                    ReplyPreview TEXT NULL,
+                    ReactionsJson TEXT NOT NULL DEFAULT '{}',
+                    CreatedAt TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS IX_Messages_RoomId_Id ON Messages (RoomId, Id);";
+            cmd.ExecuteNonQuery();
+        }
+        catch
+        {
+        }
     }
 
     private static string GenerateSalt()
