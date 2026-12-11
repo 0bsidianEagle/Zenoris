@@ -1,5 +1,7 @@
+const hubUrl = document.getElementById("authIpInfo") ? "/chathub" : "/chatHub";
+
 const connection = new signalR.HubConnectionBuilder()
-  .withUrl("/chatHub")
+  .withUrl(hubUrl)
   .withAutomaticReconnect()
   .build();
 
@@ -17,19 +19,50 @@ let isVoiceConnected = false;
 let typingTimeout = null;
 let pendingDmAfterOpen = null;
 
+function byId(id) {
+  return document.getElementById(id);
+}
+
+function setTextSafe(id, value) {
+  const el = byId(id);
+  if (el) {
+    el.textContent = value;
+  }
+}
+
+function addEventSafe(id, eventName, handler) {
+  const el = byId(id);
+  if (el) {
+    el.addEventListener(eventName, handler);
+  }
+}
+
 // --- BAŞLATMA ---
 async function initZenoris() {
-  document.getElementById("myUsername").textContent = currentUser;
+  setTextSafe("myUsername", currentUser);
+  setTextSafe("currentUserLabel", currentUser);
+  setTextSafe("authIpInfo", "Sunucuya bağlanılıyor...");
+
   bindUiEvents();
 
   connection.onreconnected(async () => {
-    await connection.invoke("RegisterPresence", currentUser);
-    await connection.invoke("JoinRoom", activeRoom);
+    try {
+      await connection.invoke("RegisterPresence", currentUser);
+      await connection.invoke("JoinRoom", activeRoom);
+    } catch {
+      // Sunucudaki metod adları farklıysa sessizce geç
+    }
   });
 
-  await connection.start();
-  await connection.invoke("RegisterPresence", currentUser);
-  await switchRoom("genel", "# genel");
+  try {
+    await connection.start();
+    setTextSafe("authIpInfo", "Bağlantı kuruldu.");
+    await connection.invoke("RegisterPresence", currentUser).catch(() => {});
+    await switchRoom("genel", "# genel").catch(() => {});
+  } catch (err) {
+    console.warn("SignalR bağlantısı başlatılamadı:", err);
+    setTextSafe("authIpInfo", "Sunucuya bağlanılamadı. Tekrar deneniyor...");
+  }
 }
 
 function bindUiEvents() {
@@ -43,35 +76,43 @@ function bindUiEvents() {
     el.addEventListener("click", toggleVoiceLobby);
   });
 
-  document.getElementById("btnSendMsg").addEventListener("click", sendCurrentMessage);
-  document.getElementById("chatInput").addEventListener("keydown", e => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      sendCurrentMessage();
-    }
-  });
+  addEventSafe("btnSendMsg", "click", sendCurrentMessage);
 
-  document.getElementById("chatInput").addEventListener("input", () => {
-    connection.invoke("SendTyping", activeRoom).catch(() => {});
-  });
+  const chatInput = byId("chatInput");
+  if (chatInput) {
+    chatInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendCurrentMessage();
+      }
+    });
+    chatInput.addEventListener("input", () => {
+      connection.invoke("SendTyping", activeRoom).catch(() => {});
+    });
+  }
 
-  document.getElementById("btnCancelReply").addEventListener("click", clearReplyState);
-  document.getElementById("btnToggleMute").addEventListener("click", toggleMute);
-  document.getElementById("btnToggleDeafen").addEventListener("click", toggleDeafen);
-  document.getElementById("btnShareScreen").addEventListener("click", startScreenShare);
-  document.getElementById("btnStopScreenShare").addEventListener("click", stopScreenShare);
-  document.getElementById("btnCloseProfileCard").addEventListener("click", closeProfileCard);
+  addEventSafe("btnCancelReply", "click", clearReplyState);
+  addEventSafe("btnToggleMute", "click", toggleMute);
+  addEventSafe("btnToggleDeafen", "click", toggleDeafen);
+  addEventSafe("btnShareScreen", "click", startScreenShare);
+  addEventSafe("btnStopScreenShare", "click", stopScreenShare);
+  addEventSafe("btnCloseProfileCard", "click", closeProfileCard);
 
-  document.getElementById("popoutDmInput").addEventListener("keydown", e => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      document.getElementById("btnPopoutSendDm").click();
-    }
-  });
+  const popoutDmInput = byId("popoutDmInput");
+  if (popoutDmInput) {
+    popoutDmInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        byId("btnPopoutSendDm")?.click();
+      }
+    });
+  }
 
-  document.getElementById("btnOpenAdmin").addEventListener("click", () => {
+  addEventSafe("btnOpenAdmin", "click", () => {
     if (typeof window.openAdminModal === "function") {
       window.openAdminModal();
+    } else if (typeof window.openAdminPanel === "function") {
+      window.openAdminPanel();
     } else {
       alert("Admin paneli henüz bağlı değil.");
     }
@@ -85,8 +126,12 @@ async function switchRoom(roomId, title) {
   activeRoomTitle = title || roomId;
   clearReplyState();
 
-  document.getElementById("activeRoomTitle").textContent = activeRoomTitle;
-  document.getElementById("chatInput").placeholder = `${activeRoomTitle} alanına mesaj gönder...`;
+  setTextSafe("activeRoomTitle", activeRoomTitle);
+
+  const chatInput = byId("chatInput");
+  if (chatInput) {
+    chatInput.placeholder = `${activeRoomTitle} alanına mesaj gönder...`;
+  }
 
   if (unreadDms[roomId]) {
     delete unreadDms[roomId];
@@ -97,14 +142,14 @@ async function switchRoom(roomId, title) {
     el.classList.toggle("active", el.dataset.room === roomId);
   });
 
-  await connection.invoke("JoinRoom", roomId);
+  await connection.invoke("JoinRoom", roomId).catch(() => {});
 }
 
 // --- ÖZEL MESAJ (DM) ---
 async function startDirectMessage(targetUser, initialMessage = null) {
   if (!targetUser || targetUser.toLowerCase() === currentUser.toLowerCase()) return;
   pendingDmAfterOpen = initialMessage ? initialMessage.trim() : null;
-  await connection.invoke("OpenDirectMessage", targetUser);
+  await connection.invoke("OpenDirectMessage", targetUser).catch(() => {});
 }
 
 connection.on("DmOpened", async ({ roomId, targetUser, history }) => {
@@ -113,8 +158,12 @@ connection.on("DmOpened", async ({ roomId, targetUser, history }) => {
   activeRoomTitle = `@ ${targetUser}`;
   clearReplyState();
 
-  document.getElementById("activeRoomTitle").textContent = activeRoomTitle;
-  document.getElementById("chatInput").placeholder = `@${targetUser} kişisine özel mesaj gönder...`;
+  setTextSafe("activeRoomTitle", activeRoomTitle);
+
+  const chatInput = byId("chatInput");
+  if (chatInput) {
+    chatInput.placeholder = `@${targetUser} kişisine özel mesaj gönder...`;
+  }
 
   document.querySelectorAll(".nav-item[data-room]").forEach(el => {
     el.classList.toggle("active", el.dataset.room === roomId);
@@ -125,7 +174,7 @@ connection.on("DmOpened", async ({ roomId, targetUser, history }) => {
   if (pendingDmAfterOpen) {
     const msgToSend = pendingDmAfterOpen;
     pendingDmAfterOpen = null;
-    await connection.invoke("SendMessage", roomId, msgToSend, null, null);
+    await connection.invoke("SendMessage", roomId, msgToSend, null, null).catch(() => {});
   }
 });
 
@@ -138,8 +187,8 @@ connection.on("NewDmNotification", ({ from, roomId }) => {
 });
 
 function ensureDmSidebarItem(roomId, targetUser) {
-  const list = document.getElementById("dmList");
-  if (list.querySelector(`[data-room="${roomId}"]`)) return;
+  const list = byId("dmList");
+  if (!list || list.querySelector(`[data-room="${roomId}"]`)) return;
 
   const item = document.createElement("div");
   item.className = "nav-item";
@@ -162,7 +211,7 @@ connection.on("LoadRoomHistory", (roomId, messages) => {
 });
 
 connection.on("ReceiveMessage", (msg) => {
-  if (msg.roomId === activeRoom) appendMessage(msg);
+  if (msg && msg.roomId === activeRoom) appendMessage(msg);
 });
 
 connection.on("ReactionUpdated", ({ roomId, messageId, reactions }) => {
@@ -172,14 +221,17 @@ connection.on("ReactionUpdated", ({ roomId, messageId, reactions }) => {
 });
 
 function renderHistory(messages) {
-  const box = document.getElementById("messageList");
+  const box = byId("messageList");
+  if (!box) return;
   box.innerHTML = "";
   messages.forEach(m => appendMessage(m, false));
   box.scrollTop = box.scrollHeight;
 }
 
 function appendMessage(msg, shouldScroll = true) {
-  const box = document.getElementById("messageList");
+  const box = byId("messageList");
+  if (!box) return;
+
   const isMentioned = String(msg.content || "").toLowerCase().includes(`@${currentUser.toLowerCase()}`);
 
   const row = document.createElement("div");
@@ -224,7 +276,7 @@ function buildReactionsHtml(msgId, reactions) {
 }
 
 async function react(messageId, emoji) {
-  await connection.invoke("ToggleReaction", activeRoom, messageId, emoji);
+  await connection.invoke("ToggleReaction", activeRoom, messageId, emoji).catch(() => {});
 }
 
 function setReply(id, sender, text) {
@@ -232,21 +284,22 @@ function setReply(id, sender, text) {
     id,
     preview: `${sender}: ${String(text || "").slice(0, 50)}`
   };
-  document.getElementById("replyBarText").textContent = `Yanıtlanıyor → ${replyState.preview}`;
-  document.getElementById("replyBar").classList.remove("hidden");
-  document.getElementById("chatInput").focus();
+  setTextSafe("replyBarText", `Yanıtlanıyor → ${replyState.preview}`);
+  byId("replyBar")?.classList.remove("hidden");
+  byId("chatInput")?.focus();
 }
 
 function clearReplyState() {
   replyState = null;
-  document.getElementById("replyBar").classList.add("hidden");
-  document.getElementById("replyBarText").textContent = "";
+  byId("replyBar")?.classList.add("hidden");
+  setTextSafe("replyBarText", "");
 }
 
 // --- YAZIYOR GÖSTERGESİ VE MESAJ GÖNDERİMİ ---
 connection.on("UserTyping", ({ roomId, username }) => {
   if (roomId !== activeRoom) return;
-  const bar = document.getElementById("typingIndicator");
+  const bar = byId("typingIndicator");
+  if (!bar) return;
   bar.textContent = `${username} yazıyor...`;
   clearTimeout(typingTimeout);
   typingTimeout = setTimeout(() => {
@@ -255,7 +308,8 @@ connection.on("UserTyping", ({ roomId, username }) => {
 });
 
 async function sendCurrentMessage() {
-  const input = document.getElementById("chatInput");
+  const input = byId("chatInput");
+  if (!input) return;
   const text = input.value.trim();
   if (!text) return;
 
@@ -265,7 +319,7 @@ async function sendCurrentMessage() {
     text,
     replyState ? replyState.id : null,
     replyState ? replyState.preview : null
-  );
+  ).catch(() => {});
 
   input.value = "";
   clearReplyState();
@@ -274,7 +328,9 @@ async function sendCurrentMessage() {
 // --- SAĞ ÜYE LİSTESİ VE PROFİL KARTI ---
 connection.on("UpdateMemberList", (members) => {
   cachedMembers = Array.isArray(members) ? members : [];
-  const container = document.getElementById("memberListContainer");
+  const container = byId("memberListContainer");
+  if (!container) return;
+
   const online = cachedMembers.filter(m => m.isOnline);
   const offline = cachedMembers.filter(m => !m.isOnline);
 
@@ -305,42 +361,49 @@ function openProfileCard(username) {
   const user = cachedMembers.find(m => m.username.toLowerCase() === String(username).toLowerCase());
   const displayName = user ? user.username : username;
 
-  document.getElementById("popoutAvatar").style.display = "";
-  document.getElementById("popoutAvatar").src = (user && user.avatarUrl) || "/default-avatar.png";
-  document.getElementById("popoutUsername").textContent = displayName;
-  document.getElementById("popoutRole").textContent = (user && user.roleName) || "Üye";
-  document.getElementById("popoutBio").textContent = (user && user.bio) || "Henüz biyografi eklenmemiş.";
+  const avatarEl = byId("popoutAvatar");
+  if (avatarEl) {
+    avatarEl.style.display = "";
+    avatarEl.src = (user && user.avatarUrl) || "/default-avatar.png";
+  }
 
-  const dmInput = document.getElementById("popoutDmInput");
-  const sendBtn = document.getElementById("btnPopoutSendDm");
-  dmInput.value = "";
+  setTextSafe("popoutUsername", displayName);
+  setTextSafe("popoutRole", (user && user.roleName) || "Üye");
+  setTextSafe("popoutBio", (user && user.bio) || "Henüz biyografi eklenmemiş.");
 
-  const card = document.getElementById("userProfileCard");
-  card.classList.remove("hidden");
+  const dmInput = byId("popoutDmInput");
+  const sendBtn = byId("btnPopoutSendDm");
+  if (dmInput) dmInput.value = "";
 
-  sendBtn.onclick = async () => {
-    const quickMsg = dmInput.value.trim();
-    dmInput.value = "";
-    closeProfileCard();
-    await startDirectMessage(displayName, quickMsg || null);
-  };
+  byId("userProfileCard")?.classList.remove("hidden");
+
+  if (sendBtn) {
+    sendBtn.onclick = async () => {
+      const quickMsg = dmInput ? dmInput.value.trim() : "";
+      if (dmInput) dmInput.value = "";
+      closeProfileCard();
+      await startDirectMessage(displayName, quickMsg || null);
+    };
+  }
 }
 
 function closeProfileCard() {
-  document.getElementById("userProfileCard").classList.add("hidden");
+  byId("userProfileCard")?.classList.add("hidden");
 }
 
 // --- SESLİ KANAL, MİKROFON VE KONUŞAN KİŞİ HALKASI ---
 async function toggleVoiceLobby() {
-  const badge = document.getElementById("voiceStatusBadge");
+  const badge = byId("voiceStatusBadge");
   if (!isVoiceConnected) {
     try {
       micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      await connection.invoke("JoinRoom", "lobby");
+      await connection.invoke("JoinRoom", "lobby").catch(() => {});
       attachSpeakingDetector(micStream, "myAvatarWrap");
       isVoiceConnected = true;
-      badge.textContent = "Bağlı";
-      badge.classList.add("connected");
+      if (badge) {
+        badge.textContent = "Bağlı";
+        badge.classList.add("connected");
+      }
     } catch (err) {
       console.warn("Mikrofon erişimi başarısız:", err);
     }
@@ -349,10 +412,12 @@ async function toggleVoiceLobby() {
       micStream.getTracks().forEach(t => t.stop());
       micStream = null;
     }
-    document.getElementById("myAvatarWrap").classList.remove("speaking");
+    byId("myAvatarWrap")?.classList.remove("speaking");
     isVoiceConnected = false;
-    badge.textContent = "Bağlı değil";
-    badge.classList.remove("connected");
+    if (badge) {
+      badge.textContent = "Bağlı değil";
+      badge.classList.remove("connected");
+    }
   }
 }
 
@@ -361,15 +426,13 @@ function toggleMute() {
   if (micStream) {
     micStream.getAudioTracks().forEach(t => { t.enabled = !isMuted; });
   }
-  const btn = document.getElementById("btnToggleMute");
-  btn.classList.toggle("muted-state", isMuted);
+  byId("btnToggleMute")?.classList.toggle("muted-state", isMuted);
 }
 
 function toggleDeafen() {
   isDeafened = !isDeafened;
   document.querySelectorAll("audio").forEach(a => { a.muted = isDeafened; });
-  const btn = document.getElementById("btnToggleDeafen");
-  btn.classList.toggle("muted-state", isDeafened);
+  byId("btnToggleDeafen")?.classList.toggle("muted-state", isDeafened);
 }
 
 function attachSpeakingDetector(stream, avatarElementId) {
@@ -384,7 +447,7 @@ function attachSpeakingDetector(stream, avatarElementId) {
   const data = new Uint8Array(analyser.frequencyBinCount);
 
   setInterval(() => {
-    const el = document.getElementById(avatarElementId);
+    const el = byId(avatarElementId);
     if (!el || isMuted || !isVoiceConnected) {
       if (el) el.classList.remove("speaking");
       return;
@@ -399,10 +462,10 @@ function attachSpeakingDetector(stream, avatarElementId) {
 async function startScreenShare() {
   try {
     screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    const videoEl = document.getElementById("screenShareVideo");
-    videoEl.srcObject = screenStream;
-    document.getElementById("screenShareContainer").classList.remove("hidden");
-    document.getElementById("btnShareScreen").classList.add("active-state");
+    const videoEl = byId("screenShareVideo");
+    if (videoEl) videoEl.srcObject = screenStream;
+    byId("screenShareContainer")?.classList.remove("hidden");
+    byId("btnShareScreen")?.classList.add("active-state");
 
     await connection.invoke("NotifyScreenShareState", "lobby", true).catch(() => {});
     screenStream.getVideoTracks()[0].onended = stopScreenShare;
@@ -416,15 +479,16 @@ async function stopScreenShare() {
     screenStream.getTracks().forEach(t => t.stop());
     screenStream = null;
   }
-  const videoEl = document.getElementById("screenShareVideo");
-  videoEl.srcObject = null;
-  document.getElementById("screenShareContainer").classList.add("hidden");
-  document.getElementById("btnShareScreen").classList.remove("active-state");
+  const videoEl = byId("screenShareVideo");
+  if (videoEl) videoEl.srcObject = null;
+  byId("screenShareContainer")?.classList.add("hidden");
+  byId("btnShareScreen")?.classList.remove("active-state");
   await connection.invoke("NotifyScreenShareState", "lobby", false).catch(() => {});
 }
 
 connection.on("PeerScreenShareChanged", ({ username, isSharing }) => {
-  const banner = document.getElementById("screenShareBanner");
+  const banner = byId("screenShareBanner");
+  if (!banner) return;
   if (isSharing) {
     banner.textContent = `🖥️ ${username} ekran paylaşıyor`;
     banner.classList.remove("hidden");
@@ -459,4 +523,8 @@ function escapeJsSingle(str) {
     .replace(/\r?\n/g, " ");
 }
 
-initZenoris();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initZenoris);
+} else {
+  initZenoris();
+}
