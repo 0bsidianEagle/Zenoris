@@ -8,14 +8,6 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using WebPush;
 
-public record RegisteredMemberDto(
-    string Username,
-    string RoleName,
-    string Bio,
-    string AvatarUrl,
-    bool IsAdmin
-);
-
 var builder = WebApplication.CreateBuilder(args);
 
 var port = Environment.GetEnvironmentVariable("PORT");
@@ -112,6 +104,14 @@ app.MapPost("/api/push/subscribe", (PushSubscribeRequest req, ConcurrentDictiona
 app.MapHub<ChatHub>("/chathub");
 
 app.Run();
+
+public record RegisteredMemberDto(
+    string Username,
+    string RoleName,
+    string Bio,
+    string AvatarUrl,
+    bool IsAdmin
+);
 
 public sealed class PushSubscribeRequest
 {
