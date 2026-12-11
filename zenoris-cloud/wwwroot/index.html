@@ -1,112 +1,450 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zenoris</title>
-  <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/style.css" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#181c24" />
+    <title>Zenoris - Canlı Yazılı &amp; Sesli Sohbet</title>
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
 </head>
 <body>
-  <div class="discord-layout">
-    <!-- 1. SOL SÜTUN: Kanallar, DM Listesi ve Alt Profil Barı -->
-    <aside class="sidebar-left">
-      <div class="server-header">
-        <span>ZENORIS</span>
-        <button id="btnOpenAdmin" class="icon-btn" type="button" title="Admin Paneli">⚙️</button>
-      </div>
+    <div id="visualAlertBanner" class="alert-banner"></div>
 
-      <div class="sidebar-scroll">
-        <div class="section-title">METİN KANALLARI</div>
-        <div id="textChannelList" class="nav-list">
-          <div class="nav-item active" data-room="genel" data-title="# genel"># genel</div>
-          <div class="nav-item" data-room="duyurular" data-title="# duyurular"># duyurular</div>
+    <div id="authOverlay" class="auth-overlay">
+        <div class="auth-card">
+            <h3>Zenoris Hesap Sistemi</h3>
+            <div class="auth-sub" id="authIpInfo">Sunucuya bağlanılıyor...</div>
+
+            <div class="field-group">
+                <label for="authLangSelect">🌐 Dil / Language</label>
+                <select id="authLangSelect" onchange="setLanguage(this.value)">
+                    <option value="tr">🇹🇷 Türkçe</option>
+                    <option value="en">🇬🇧 English</option>
+                </select>
+            </div>
+
+            <div class="auth-tabs">
+                <button id="tabLogin" class="auth-tab active" type="button" onclick="switchAuthTab('login')">Giriş Yap</button>
+                <button id="tabRegister" class="auth-tab" type="button" onclick="switchAuthTab('register')">Kayıt Ol</button>
+                <button id="tabReset" class="auth-tab" type="button" onclick="switchAuthTab('reset')">Şifremi Unuttum</button>
+            </div>
+
+            <form id="loginForm" onsubmit="submitLogin(event)">
+                <div class="field-group">
+                    <label for="loginUser">Kullanıcı Adı</label>
+                    <input id="loginUser" type="text" required autocomplete="username" />
+                </div>
+                <div class="field-group">
+                    <label for="loginPass">Şifre</label>
+                    <input id="loginPass" type="password" required autocomplete="current-password" />
+                </div>
+                <div class="field-group" style="margin-bottom:10px;">
+                    <label class="check-row" style="cursor:pointer;">
+                        <input id="rememberMeCheck" type="checkbox" />
+                        <span id="lblRememberMe">Beni Hatırla (Otomatik Giriş)</span>
+                    </label>
+                </div>
+                <button id="btnLoginSubmit" class="primary-btn" type="submit">🚪Sisteme Giriş</button>
+            </form>
+
+            <form id="registerForm" style="display:none;" onsubmit="submitRegister(event)">
+                <div class="field-group">
+                    <label for="regInvite">Davet / Onay Kodu</label>
+                    <input id="regInvite" type="text" required placeholder="Admin onay kodu" />
+                </div>
+                <div class="field-group">
+                    <label for="regUser">Kullanıcı Adı</label>
+                    <input id="regUser" type="text" required minlength="3" maxlength="24" />
+                </div>
+                <div class="field-group">
+                    <label for="regEmail">E-posta</label>
+                    <input id="regEmail" type="email" required />
+                </div>
+                <div class="field-group">
+                    <label for="regPass">Şifre</label>
+                    <input id="regPass" type="password" required minlength="4" />
+                </div>
+                <div class="field-group">
+                    <label for="regSecQ">Güvenlik Sorusu</label>
+                    <input id="regSecQ" type="text" required placeholder="Örn: İlk evcil hayvanımın adı?" />
+                </div>
+                <div class="field-group">
+                    <label for="regSecA">Güvenlik Cevabı</label>
+                    <input id="regSecA" type="text" required />
+                </div>
+                <button class="primary-btn" type="submit">Kayıt Ol</button>
+            </form>
+
+            <form id="resetForm" style="display:none;" onsubmit="submitResetPassword(event)">
+                <div class="field-group">
+                    <label for="resetUser">Kullanıcı Adı</label>
+                    <div class="inline-row" style="margin-top:0;">
+                        <input id="resetUser" type="text" required />
+                        <button class="secondary-btn" type="button" onclick="fetchSecurityQuestion()">Soruyu Getir</button>
+                    </div>
+                </div>
+                <div id="resetQuestionBox" class="auth-sub" style="margin-bottom:8px;color:#7cc0ff;"></div>
+                <div class="field-group">
+                    <label for="resetAns">Güvenlik Cevabı</label>
+                    <input id="resetAns" type="text" required />
+                </div>
+                <div class="field-group">
+                    <label for="resetNewPass">Yeni Şifre</label>
+                    <input id="resetNewPass" type="password" required minlength="4" />
+                </div>
+                <button class="primary-btn" type="submit">Şifreyi Sıfırla</button>
+            </form>
+
+            <div id="authFeedback" class="auth-feedback"></div>
+        </div>
+    </div>
+
+    <div id="profileModal" class="admin-modal">
+        <div class="admin-box" style="width:min(520px,100%);">
+            <div class="admin-head">
+                <strong>👤 Profil Bilgilerim</strong>
+                <button class="secondary-btn" type="button" onclick="closeProfileModal()">Kapat</button>
+            </div>
+            <div class="admin-body" style="grid-template-columns:1fr;">
+                <div class="admin-editor">
+                    <div class="inline-row">
+                        <div class="field-group" style="flex:1;">
+                            <label>Kullanıcı Adı</label>
+                            <input id="profUsername" type="text" disabled />
+                        </div>
+                        <div class="field-group" style="flex:1;">
+                            <label>Rol</label>
+                            <input id="profRole" type="text" disabled />
+                        </div>
+                    </div>
+                    <div class="field-group">
+                        <label>E-posta</label>
+                        <input id="profEmail" type="email" />
+                    </div>
+                    <div class="field-group">
+                        <label>Avatar URL</label>
+                        <input id="profAvatar" type="text" placeholder="https://..." />
+                    </div>
+                    <div class="field-group">
+                        <label>Hakkımda (Bio)</label>
+                        <textarea id="profBio" rows="2" placeholder="Kısa biyografi..."></textarea>
+                    </div>
+                    <div class="inline-row">
+                        <div class="field-group" style="flex:1;">
+                            <label>Güvenlik Sorusu</label>
+                            <input id="profSecQ" type="text" />
+                        </div>
+                        <div class="field-group" style="flex:1;">
+                            <label>Yeni Güvenlik Cevabı (Opsiyonel)</label>
+                            <input id="profSecA" type="password" placeholder="Değişmeyecekse boş bırak" />
+                        </div>
+                    </div>
+                    <button class="primary-btn" type="button" onclick="saveOwnProfile()">Profili Kaydet</button>
+                    <div id="profFeedback" class="auth-feedback"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="onboardingModal" class="admin-modal">
+        <div class="admin-box" style="width:min(540px,100%);">
+            <div class="admin-head">
+                <strong id="onboardTitle">🌟 Hoş Geldin &amp; Tercihler</strong>
+                <button class="secondary-btn" type="button" onclick="closeOnboardingModal()">Kapat</button>
+            </div>
+            <div class="admin-body" style="grid-template-columns:1fr;">
+                <div class="admin-editor">
+                    <div id="onboardSub" class="auth-sub" style="margin-bottom:4px;"></div>
+
+                    <div class="field-group">
+                        <label id="lblOnboardLang" for="onboardLangSelect">🌐 Site Dili (Kalıcı)</label>
+                        <select id="onboardLangSelect">
+                            <option value="tr">🇹🇷 Türkçe</option>
+                            <option value="en">🇬🇧 English</option>
+                        </select>
+                    </div>
+
+                    <div class="field-group">
+                        <label id="lblOnboardRoles">🎭 Bildirim &amp; İlgi Rolleri (Birden Fazla Seçilebilir)</label>
+                        <div id="onboardRolesBox" class="pref-grid"></div>
+                    </div>
+
+                    <div class="field-group">
+                        <label id="lblOnboardChannels">🔔 Bildirim Alınacak Odalar</label>
+                        <div id="onboardChannelsBox" class="pref-grid"></div>
+                    </div>
+
+                    <button id="btnSavePreferences" class="primary-btn" type="button" onclick="saveUserPreferences()">Tercihleri Kaydet</button>
+                    <div id="onboardFeedback" class="auth-feedback ok"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="adminModal" class="admin-modal">
+        <div class="admin-box">
+            <div class="admin-head">
+                <strong>🛡️ Zenoris Admin Yönetim Paneli</strong>
+                <div class="inline-row" style="margin-top:0;">
+                    <button class="secondary-btn" type="button" onclick="requestAdminData()">Yenile</button>
+                    <button class="secondary-btn" type="button" onclick="closeAdminPanel()">Kapat</button>
+                </div>
+            </div>
+            <div class="admin-body">
+                <div class="admin-left-col">
+                    <div class="admin-card">
+                        <strong>🎭 Rol Oluşturma, Düzenleme, Silme &amp; Kanal/Ses Yetkileri</strong>
+                        <div class="inline-row">
+                            <select id="admRoleSelect" onchange="onRoleSelectChange()"></select>
+                            <input id="admRoleNameInput" type="text" placeholder="Yeni rol adı (opsiyonel)" />
+                            <input id="admRoleColorInput" type="color" value="#7cc0ff" style="width:44px;flex:none;padding:2px;height:30px;" />
+                            <input id="admRoleBadgeInput" type="text" placeholder="Rozet (örn: ⭐)" style="max-width:95px;" />
+                        </div>
+                        <div class="inline-row">
+                            <label class="check-row"><input id="admRoleWriteAll" type="checkbox" onchange="renderRoleChannelsChecklist()" /> Tüm kanallara yazma</label>
+                            <label class="check-row"><input id="admRoleCanVoice" type="checkbox" /> Sesli odaya girebilir</label>
+                            <label class="check-row"><input id="admRoleDefaultMember" type="checkbox" /> Varsayılan Üye rolü</label>
+                        </div>
+                        <div style="margin-top:6px;font-size:11px;color:#9aa7ba;">Görünür Odalar (Kayıtlı kullanıcının görebileceği odalar):</div>
+                        <div id="admRoleViewChannelsChecklist" class="role-channels-grid"></div>
+                        <div style="margin-top:6px;font-size:11px;color:#9aa7ba;">Yazma Yetkisi Verilen Kanallar:</div>
+                        <div id="admRoleChannelsChecklist" class="role-channels-grid"></div>
+                        <div class="inline-row">
+                            <button class="primary-btn" style="width:auto;" type="button" onclick="saveRoleFromAdmin()">Rolü Kaydet</button>
+                            <button id="admDeleteRoleBtn" class="mini-btn danger" style="padding:7px 10px;font-size:11.5px;" type="button" onclick="deleteSelectedRoleFromAdmin()">Seçili Rolü Sil</button>
+                        </div>
+                    </div>
+
+                    <div class="admin-card">
+                        <strong>➕ Yeni Kullanıcı Ekle &amp; GitHub Yedek / Geri Yükle</strong>
+                        <div class="inline-row">
+                            <input id="newUserNameInput" type="text" placeholder="Kullanıcı adı" />
+                            <input id="newUserPassInput" type="password" placeholder="Şifre (min 4)" />
+                            <input id="newUserEmailInput" type="email" placeholder="E-posta" />
+                            <select id="newUserRoleSelect"></select>
+                        </div>
+                        <div class="inline-row">
+                            <input id="newUserSecQInput" type="text" placeholder="Güvenlik sorusu" />
+                            <input id="newUserSecAInput" type="text" placeholder="Güvenlik cevabı" />
+                            <button class="primary-btn" style="width:auto;" type="button" onclick="addUserFromAdmin()">Kullanıcı Ekle</button>
+                        </div>
+                        <hr style="border:none;border-top:1px solid #232b3a;margin:8px 0;" />
+                        <div class="inline-row">
+                            <input id="ghGistIdInput" type="text" placeholder="GitHub Gist ID" />
+                            <input id="ghFileNameInput" type="text" placeholder="Dosya adı (zenoris-users.json)" />
+                            <input id="ghTokenInput" type="password" placeholder="GitHub Token (gist scope)" />
+                        </div>
+                        <div class="inline-row">
+                            <label class="check-row"><input id="ghAutoSyncCheck" type="checkbox" /> Ekle/Sil/Düzenle sonrası otomatik yedekle</label>
+                            <button class="secondary-btn" type="button" onclick="backupUsersToGitHub()">☁️ GitHub'a Yedekle</button>
+                            <button class="secondary-btn" type="button" onclick="restoreUsersFromGitHub()">📥 GitHub'dan Yükle</button>
+                            <button class="secondary-btn" type="button" onclick="downloadUsersJsonLocal()">💾 JSON İndir</button>
+                        </div>
+                        <div id="ghBackupStatus" style="margin-top:5px;font-size:11px;color:#9aa7ba;"></div>
+                    </div>
+
+                    <div class="admin-card">
+                        <strong>📁 Kanallar, Geçmiş Sıfırlama &amp; Manuel Sıralama</strong>
+                        <div class="inline-row">
+                            <input id="admGameNameInput" type="text" placeholder="Oyun adı (ör: Valoris)" />
+                            <button class="secondary-btn" type="button" onclick="createGameChannelsFromAdmin()">Oyun Odaları Aç</button>
+                        </div>
+                        <div id="admChannelsList" style="margin-top:8px;max-height:140px;overflow-y:auto;"></div>
+                        <div style="margin-top:8px;font-size:11px;color:#9aa7ba;">Sıra Numarası veya ▲ ▼ ile Odaları Sırala:</div>
+                        <div id="admChannelOrderList" style="margin-top:4px;max-height:150px;overflow-y:auto;"></div>
+                    </div>
+
+                    <div class="admin-card">
+                        <strong>🎟️ Kayıt Davet Kodları</strong>
+                        <div class="inline-row">
+                            <input id="admCustomInviteInput" type="text" placeholder="Özel kod (boş = otomatik)" />
+                            <input id="admInviteMaxUses" type="number" min="1" max="500" value="10" style="max-width:80px;" />
+                            <button class="secondary-btn" type="button" onclick="createInviteCodeFromAdmin()">Kod Üret</button>
+                        </div>
+                        <div id="admInvitesList" style="margin-top:8px;max-height:110px;overflow-y:auto;"></div>
+                    </div>
+
+                    <div class="admin-table-wrap">
+                        <table class="admin-table">
+                            <thead>
+                                <tr>
+                                    <th>Kullanıcı</th>
+                                    <th>Rol</th>
+                                    <th>E-posta</th>
+                                    <th>Durum</th>
+                                    <th>İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody id="adminUsersTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="admin-editor">
+                    <div><strong>Seçili Üye:</strong> <span id="admSelectedName">-</span></div>
+                    <div id="admIpSummary" style="color:#9aa7ba;font-size:11px;"></div>
+
+                    <div class="field-group">
+                        <label for="admUserRoleSelect">Üye Rolü</label>
+                        <select id="admUserRoleSelect"></select>
+                    </div>
+
+                    <div class="field-group">
+                        <label for="admEmail">E-posta</label>
+                        <input id="admEmail" type="email" />
+                    </div>
+                    <div class="field-group">
+                        <label for="admSecQ">Güvenlik Sorusu</label>
+                        <input id="admSecQ" type="text" />
+                    </div>
+                    <div class="field-group">
+                        <label for="admSecA">Yeni Güvenlik Cevabı (boş bırakılırsa değişmez)</label>
+                        <input id="admSecA" type="text" />
+                    </div>
+                    <div class="field-group">
+                        <label for="admNewPass">Yeni Şifre (boş bırakılırsa değişmez)</label>
+                        <input id="admNewPass" type="password" />
+                    </div>
+                    <div class="field-group">
+                        <label for="admBanReason">Ban / Kısıtlama Sebebi</label>
+                        <input id="admBanReason" type="text" />
+                    </div>
+                    <div class="field-group">
+                        <label for="admRestrictionNote">Üyeye Görünecek Kısıtlama Notu</label>
+                        <input id="admRestrictionNote" type="text" />
+                    </div>
+
+                    <label class="check-row"><input id="admIsAdmin" type="checkbox" /> Admin Yetkisi</label>
+                    <label class="check-row"><input id="admIsBanned" type="checkbox" /> Hesap Yasaklı (Ban)</label>
+                    <label class="check-row"><input id="admBanIpAlso" type="checkbox" /> Son IP Adresini de Yasakla</label>
+                    <label class="check-row"><input id="admMuteChat" type="checkbox" /> Mesaj Gönderme Kısıtla</label>
+                    <label class="check-row"><input id="admMuteVoice" type="checkbox" /> Sesli Oda Girişini Kısıtla</label>
+
+                    <div class="inline-row">
+                        <button class="primary-btn" style="flex:1;" type="button" onclick="saveAdminUserChanges()">Değişiklikleri Kaydet</button>
+                        <button class="secondary-btn" type="button" onclick="unbanSelectedIp()">IP Ban Kaldır</button>
+                        <button class="mini-btn danger" style="padding:8px 10px;font-size:12px;" type="button" onclick="deleteSelectedUserFromAdmin()">Üyeyi Sil</button>
+                    </div>
+                    <div id="admFeedback" class="auth-feedback ok"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <aside class="sidebar">
+        <div>
+            <div class="brand-row">
+                <h1 class="brand">Zenoris</h1>
+                <button id="openPrefsTopBtn" class="profile-strip-btn" type="button" onclick="openOnboardingModal()">🌐 Tercihler</button>
+            </div>
+            <div id="connStatus" class="status status-modern">
+                <span class="status-dot"></span>
+                <span>Gerçek Zamanlı Bağlantı Aktif</span>
+            </div>
+
+            <div class="account-strip">
+                <span id="currentUserLabel">Giriş yapılmadı</span>
+                <div class="account-actions">
+                    <button id="profileOpenBtn" class="account-btn" style="display:none;" type="button" onclick="openProfileModal()">Profil</button>
+                    <button id="adminPanelBtn" class="account-btn admin" style="display:none;" type="button" onclick="openAdminPanel()">Admin</button>
+                    <button class="account-btn" type="button" onclick="logoutAccount(true)">Çıkış</button>
+                </div>
+            </div>
+
+            <div class="section-title">Kanallar</div>
+            <div id="channelButtonsContainer"></div>
+
+            <div class="section-title">Arkadaş Ekle</div>
+            <div class="friend-add-row">
+                <input id="friendNameInput" class="friend-input" type="text" placeholder="Kullanıcı adı yaz..." onkeydown="if(event.key==='Enter'){event.preventDefault();addFriendFromInput();}" />
+                <button class="mini-btn friend" type="button" onclick="addFriendFromInput()">İstek</button>
+            </div>
+
+            <div class="section-title">Gelen Arkadaş İstekleri</div>
+            <div id="incomingRequestsList" class="presence-box">
+                <span style="color:#7e8a9c;">Bekleyen istek yok</span>
+            </div>
+
+            <div class="section-title">Arkadaşlarım</div>
+            <div id="friendsList" class="presence-box">
+                <span style="color:#7e8a9c;">Henüz arkadaş eklenmedi</span>
+            </div>
+
+            <div class="section-title">Engellenenler</div>
+            <div id="blockedList" class="presence-box">
+                <span style="color:#7e8a9c;">Engellenen kullanıcı yok</span>
+            </div>
+
+            <div class="section-title">Sohbetteki Kullanıcılar</div>
+            <div id="chatUsersList" class="presence-box">
+                <span style="color:#7e8a9c;">Kimse çevrimiçi değil</span>
+            </div>
+
+            <div class="section-title">Yetkili Ses Odasındakiler</div>
+            <div id="voiceUsersList" class="presence-box">
+                <span style="color:#7e8a9c;">Henüz Burada Kimse Yok 🥲</span>
+            </div>
         </div>
 
-        <div class="section-title">SESLİ KANALLAR</div>
-        <div id="voiceChannelList" class="nav-list">
-          <div class="nav-item voice-item" data-voice="lobby">
-            <span>🔊 Genel Sesli</span>
-            <span id="voiceStatusBadge" class="voice-tag">Bağlı değil</span>
-          </div>
+        <div class="voice-box">
+            <select id="micSelect" class="device-select" onchange="onMicChange()" title="Mikrofon Seç">
+                <option value="">Varsayılan Mikrofon</option>
+            </select>
+            <select id="speakerSelect" class="device-select" onchange="onSpeakerChange()" title="Hoparlör Seç">
+                <option value="">Varsayılan Hoparlör</option>
+            </select>
+            <button id="voiceToggleBtn" class="voice-btn voice-join locked" onclick="toggleVoiceRoom()">🔊 Yetkili Odası (Katıl)</button>
+            <div class="audio-controls-row">
+                <button id="micBtn" class="voice-btn mic-btn" onclick="toggleMute()">🎤 Mik. Açık</button>
+                <button id="speakerBtn" class="voice-btn speaker-btn" onclick="toggleSpeakerMute()">🔊 Hop. Açık</button>
+            </div>
+            <button id="acpBtn" class="voice-btn acp-btn" onclick="toggleManualAcp()">⏳ ACP</button>
         </div>
-
-        <div class="section-title">ÖZEL MESAJLAR (DM)</div>
-        <div id="dmList" class="nav-list"></div>
-      </div>
-
-      <div class="user-dock">
-        <div class="dock-user">
-          <div class="avatar-wrap" id="myAvatarWrap">
-            <img id="myAvatar" src="/default-avatar.png" alt="Avatar" onerror="this.style.display='none'" />
-            <span class="status-dot online"></span>
-          </div>
-          <div class="dock-meta">
-            <div id="myUsername" class="dock-name">Kullanıcı</div>
-            <div id="myRole" class="dock-role">Çevrimiçi</div>
-          </div>
-        </div>
-        <div class="dock-actions">
-          <button id="btnToggleMute" type="button" title="Mikrofonu Aç/Kapat">🎙️</button>
-          <button id="btnToggleDeafen" type="button" title="Sesi Kapat">🎧</button>
-          <button id="btnShareScreen" type="button" title="Ekran Paylaş">🖥️</button>
-        </div>
-      </div>
     </aside>
 
-    <!-- 2. ORTA SÜTUN: Aktif Sohbet / DM / Ekran Paylaşım Alanı -->
-    <main class="chat-main">
-      <header class="chat-header">
-        <span id="activeRoomTitle"># genel</span>
-        <span id="activeRoomTopic" class="room-topic">Sohbet, özel mesaj ve sesli iletişim</span>
-        <span id="screenShareBanner" class="share-banner hidden"></span>
-      </header>
+    <main class="main">
+        <div id="restrictionBanner" class="restriction-banner"></div>
+        <header class="chat-header">
+            <div id="activeChannelTitle" class="channel-name">genel</div>
+            <div id="voiceBadge" class="voice-badge">Yetkili Ses Kanalına Bağlı Değilsin (Son 100 Yazılı Mesaj)</div>
+        </header>
+        <div id="channelDescBar" class="channel-desc-bar">
+            <span id="channelDescText">Hoş geldin! Sunucu sohbetine katılabilir ve toplulukla buluşabilirsin.</span>
+            <button id="channelNotifyQuickBtn" class="profile-strip-btn" type="button" onclick="toggleCurrentChannelNotify()">🔔 Bildirim: Açık</button>
+        </div>
 
-      <div id="screenShareContainer" class="screen-share-box hidden">
-        <video id="screenShareVideo" autoplay playsinline></video>
-        <button id="btnStopScreenShare" class="btn-danger-sm" type="button">Yayını Durdur</button>
-      </div>
+        <div id="messagesList" class="messages"></div>
 
-      <div id="messageList" class="message-list"></div>
+        <div id="pickerPanel" class="picker-panel">
+            <div class="picker-tabs">
+                <button id="tabEmoji" type="button" class="picker-tab active" onclick="switchPickerTab('emoji')">Emojiler</button>
+                <button id="tabGif" type="button" class="picker-tab" onclick="switchPickerTab('gif')">GIF'ler</button>
+            </div>
+            <div id="emojiGrid" class="emoji-grid"></div>
+            <div id="gifGrid" class="gif-grid" style="display:none;"></div>
+        </div>
 
-      <div id="typingIndicator" class="typing-bar"></div>
+        <div class="format-toolbar">
+            <button type="button" class="fmt-btn" onclick="wrapMessageSelection('**', '**')"><strong>B</strong></button>
+            <button type="button" class="fmt-btn" onclick="wrapMessageSelection('*', '*')"><em>I</em></button>
+            <button type="button" class="fmt-btn" onclick="wrapMessageSelection('__', '__')"><u>U</u></button>
+            <button type="button" class="fmt-btn" onclick="wrapMessageSelection('~~', '~~')"><s>S</s></button>
+            <button type="button" class="fmt-btn" style="color:#ff6b6b;" onclick="wrapMessageColor('#ff6b6b')">●</button>
+            <button type="button" class="fmt-btn" style="color:#ffd43b;" onclick="wrapMessageColor('#ffd43b')">●</button>
+            <button type="button" class="fmt-btn" style="color:#6ef2a5;" onclick="wrapMessageColor('#6ef2a5')">●</button>
+            <button type="button" class="fmt-btn" style="color:#7cc0ff;" onclick="wrapMessageColor('#7cc0ff')">●</button>
+        </div>
 
-      <div id="replyBar" class="reply-bar hidden">
-        <span id="replyBarText">Yanıtlanıyor...</span>
-        <button id="btnCancelReply" type="button" title="Yanıtı İptal Et">✖</button>
-      </div>
-
-      <div class="chat-input-wrap">
-        <input id="chatInput" type="text" placeholder="#genel kanalına mesaj gönder..." autocomplete="off" />
-        <button id="btnSendMsg" type="button">Gönder</button>
-      </div>
+        <form class="composer" onsubmit="sendChatMessage(event)">
+            <input id="messageInput" class="msg-input" type="text" placeholder="Giriş yapın..." autocomplete="off" disabled />
+            <button type="button" class="secondary-btn" onclick="togglePicker('emoji')" title="Emoji">😀</button>
+            <button type="button" class="secondary-btn" onclick="togglePicker('gif')" title="GIF">GIF</button>
+            <button class="send-btn" type="submit">Gönder</button>
+        </form>
     </main>
 
-    <!-- 3. SAĞ SÜTUN: Rol Gruplu Çevrimiçi / Çevrimdışı Üye Listesi -->
-    <aside class="sidebar-right">
-      <div id="memberListContainer" class="sidebar-scroll"></div>
-    </aside>
-  </div>
-
-  <!-- Kullanıcı Profil Kartı (Pop-out) -->
-  <div id="userProfileCard" class="profile-popout hidden">
-    <div class="popout-banner"></div>
-    <div class="popout-body">
-      <div class="popout-top-row">
-        <img id="popoutAvatar" class="popout-avatar" src="/default-avatar.png" alt="Avatar" onerror="this.style.display='none'" />
-        <button id="btnCloseProfileCard" class="popout-close" type="button" title="Kapat">✖</button>
-      </div>
-      <h4 id="popoutUsername">Kullanıcı</h4>
-      <span id="popoutRole" class="role-badge">Üye</span>
-      <p id="popoutBio" class="popout-bio">Biyografi yok.</p>
-      <div class="popout-dm-box">
-        <input id="popoutDmInput" type="text" placeholder="Hızlı özel mesaj gönder..." />
-        <button id="btnPopoutSendDm" type="button">Gönder</button>
-      </div>
-    </div>
-  </div>
-
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
-  <script src="/app.js"></script>
+    <script src="/app.js"></script>
 </body>
 </html>
