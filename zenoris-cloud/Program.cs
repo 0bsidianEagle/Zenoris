@@ -113,6 +113,18 @@ public record RegisteredMemberDto(
     bool IsAdmin
 );
 
+public sealed class RoomMessageDto
+{
+    public string id { get; set; } = "";
+    public string roomId { get; set; } = "genel";
+    public string sender { get; set; } = "";
+    public string content { get; set; } = "";
+    public string createdAt { get; set; } = "";
+    public string? replyToId { get; set; }
+    public string? replyPreview { get; set; }
+    public Dictionary<string, List<string>> reactions { get; set; } = new();
+}
+
 public sealed class PushSubscribeRequest
 {
     public string? Username { get; set; }
@@ -289,6 +301,9 @@ public sealed class ChatMessageItem
     public string senderName { get; set; } = "";
     public string message { get; set; } = "";
     public string timeText { get; set; } = "";
+    public string? replyToId { get; set; }
+    public string? replyPreview { get; set; }
+    public Dictionary<string, List<string>> reactions { get; set; } = new();
     public bool isEdited { get; set; }
     public bool isDeleted { get; set; }
     public string? previousMessage { get; set; }
@@ -622,6 +637,7 @@ public sealed class ChatHub : Hub
                     foreach (var m in items)
                     {
                         if (string.IsNullOrWhiteSpace(m.id)) m.id = Guid.NewGuid().ToString("N");
+                        m.reactions ??= new Dictionary<string, List<string>>();
                     }
                     if (items.Count > MaxHistoryPerChannel)
                     {
@@ -861,6 +877,42 @@ public sealed class ChatHub : Hub
         return true;
     }
 
+    private string GetEffectiveUserName()
+    {
+        if (TryGetAuthenticatedAccount(out var authUser, out _))
+        {
+            return authUser;
+        }
+        if (ConnectedUsers.TryGetValue(Context.ConnectionId, out var connUser) && !string.IsNullOrWhiteSpace(connUser))
+        {
+            return connUser;
+        }
+        return "Misafir";
+    }
+
+    private static string BuildDmRoomId(string userA, string userB)
+    {
+        var pair = new[] { userA.Trim().ToLowerInvariant(), userB.Trim().ToLowerInvariant() }
+            .OrderBy(x => x, StringComparer.Ordinal)
+            .ToArray();
+        return $"dm-{pair[0]}-{pair[1]}";
+    }
+
+    private static RoomMessageDto ToRoomMessageDto(ChatMessageItem item) => new()
+    {
+        id = item.id,
+        roomId = item.channel,
+        sender = item.senderName,
+        content = item.message,
+        createdAt = item.timeText,
+        replyToId = item.replyToId,
+        replyPreview = item.replyPreview,
+        reactions = item.reactions.ToDictionary(
+            k => k.Key,
+            v => v.Value.ToList()
+        )
+    };
+
     private bool IsCallerAdmin() => TryGetAuthenticatedAccount(out _, out var acc) && acc is { isAdmin: true };
 
     private static RoleDefinitionRecord GetRoleForAccount(UserAccountRecord acc)
@@ -898,6 +950,7 @@ public sealed class ChatHub : Hub
     private static bool CanAccountWriteChannel(UserAccountRecord acc, string channelName)
     {
         if (acc.muteChat) return false;
+        if (channelName.StartsWith("dm-", StringComparison.OrdinalIgnoreCase)) return true;
         var role = GetRoleForAccount(acc);
         if (role.writeAllChannels || acc.isAdmin) return true;
         return role.allowedWriteChannels.Any(c => string.Equals(c, channelName, StringComparison.OrdinalIgnoreCase));
@@ -958,6 +1011,27 @@ public sealed class ChatHub : Hub
                       .Select(kvp => kvp.Key)
                       .ToList();
 
+    private async Task BroadcastMemberDirectoryAsync()
+    {
+        var onlineSet = ConnectedUsers.Values
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var directory = (_memberProvider?.Invoke() ?? GetRegisteredMembersForDirectory())
+            .Select(m => new
+            {
+                username = m.Username,
+                roleName = m.RoleName,
+                bio = m.Bio,
+                avatarUrl = m.AvatarUrl,
+                isAdmin = m.IsAdmin,
+                isOnline = onlineSet.Contains(m.Username)
+            })
+            .ToArray();
+
+        await Clients.All.SendAsync("UpdateMemberList", directory);
+    }
+
     public override async Task OnConnectedAsync()
     {
         var ip = GetClientIp();
@@ -982,6 +1056,7 @@ public sealed class ChatHub : Hub
         await Clients.Caller.SendAsync("ChannelsUpdated", GetOrderedChannelNames());
         await Clients.Caller.SendAsync("ReceiveChannelHistory", snapshot);
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
         await base.OnConnectedAsync();
     }
 
@@ -1009,7 +1084,196 @@ public sealed class ChatHub : Hub
             await Clients.Others.SendAsync("ReceiveVoiceSignal", Context.ConnectionId, "leave-voice", "{}");
         }
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
         await base.OnDisconnectedAsync(exception);
+    }
+
+    // --- İSTEMCİ ODA / DM / MESAJ / TEPKİ / YAZIYOR / EKRAN PAYLAŞIMI METOTLARI ---
+    public async Task RegisterPresence(string username)
+    {
+        var cleanName = (username ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanName))
+        {
+            cleanName = TryGetAuthenticatedAccount(out var authUser, out _) ? authUser : "Misafir";
+        }
+        else if (TryGetAuthenticatedAccount(out var verifiedUser, out _))
+        {
+            cleanName = verifiedUser;
+        }
+
+        ConnectedUsers[Context.ConnectionId] = cleanName;
+        await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
+    }
+
+    public async Task JoinRoom(string roomId)
+    {
+        var cleanRoom = string.IsNullOrWhiteSpace(roomId) ? "genel" : roomId.Trim();
+        await Groups.AddToGroupAsync(Context.ConnectionId, cleanRoom);
+
+        List<RoomMessageDto> historyDto;
+        lock (HistoryLock)
+        {
+            var items = ChannelHistories.GetOrAdd(cleanRoom, _ => new List<ChatMessageItem>());
+            historyDto = items.Select(ToRoomMessageDto).ToList();
+        }
+
+        await Clients.Caller.SendAsync("LoadRoomHistory", cleanRoom, historyDto);
+    }
+
+    public async Task OpenDirectMessage(string targetUser)
+    {
+        var cleanTarget = (targetUser ?? "").Trim();
+        var current = GetEffectiveUserName();
+        if (string.IsNullOrWhiteSpace(cleanTarget) || string.Equals(current, cleanTarget, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var roomId = BuildDmRoomId(current, cleanTarget);
+        await Groups.AddToGroupAsync(Context.ConnectionId, roomId);
+
+        List<RoomMessageDto> historyDto;
+        lock (HistoryLock)
+        {
+            var items = ChannelHistories.GetOrAdd(roomId, _ => new List<ChatMessageItem>());
+            historyDto = items.Select(ToRoomMessageDto).ToList();
+        }
+
+        await Clients.Caller.SendAsync("DmOpened", new
+        {
+            roomId,
+            targetUser = cleanTarget,
+            history = historyDto
+        });
+    }
+
+    public async Task SendMessage(string roomId, string content, string? replyToId = null, string? replyPreview = null)
+    {
+        var cleanText = (content ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(cleanText)) return;
+
+        var cleanRoom = string.IsNullOrWhiteSpace(roomId) ? "genel" : roomId.Trim();
+        var sender = GetEffectiveUserName();
+        var timeText = DateTime.UtcNow.ToString("HH:mm");
+
+        if (TryGetAuthenticatedAccount(out _, out var acc) && acc is not null)
+        {
+            if (!CanAccountWriteChannel(acc, cleanRoom))
+            {
+                await Clients.Caller.SendAsync("ActionRestricted", $"'{cleanRoom}' odasına yazı yazma yetkiniz bulunmuyor.");
+                return;
+            }
+        }
+
+        var item = new ChatMessageItem
+        {
+            id = Guid.NewGuid().ToString("N"),
+            channel = cleanRoom,
+            senderName = sender,
+            message = cleanText,
+            timeText = timeText,
+            replyToId = string.IsNullOrWhiteSpace(replyToId) ? null : replyToId.Trim(),
+            replyPreview = string.IsNullOrWhiteSpace(replyPreview) ? null : replyPreview.Trim()
+        };
+
+        lock (HistoryLock)
+        {
+            var list = ChannelHistories.GetOrAdd(cleanRoom, _ => new List<ChatMessageItem>());
+            list.Add(item);
+            while (list.Count > MaxHistoryPerChannel) list.RemoveAt(0);
+            SaveHistoryToDiskLocked();
+        }
+
+        var dto = ToRoomMessageDto(item);
+        await Clients.All.SendAsync("ReceiveMessage", dto);
+
+        if (!cleanRoom.StartsWith("dm-", StringComparison.OrdinalIgnoreCase))
+        {
+            await _webPushService.NotifyChannelAsync(cleanRoom, sender, cleanText);
+        }
+        else
+        {
+            var targetMember = (_memberProvider?.Invoke() ?? GetRegisteredMembersForDirectory())
+                .FirstOrDefault(m =>
+                    !string.Equals(m.Username, sender, StringComparison.OrdinalIgnoreCase) &&
+                    cleanRoom.Contains(m.Username.ToLowerInvariant(), StringComparison.OrdinalIgnoreCase));
+
+            if (targetMember is not null)
+            {
+                foreach (var connId in GetConnectionsByUserName(targetMember.Username))
+                {
+                    await Clients.Client(connId).SendAsync("NewDmNotification", new { from = sender, roomId = cleanRoom });
+                }
+            }
+        }
+    }
+
+    public async Task ToggleReaction(string roomId, string messageId, string emoji)
+    {
+        var cleanRoom = string.IsNullOrWhiteSpace(roomId) ? "genel" : roomId.Trim();
+        var cleanEmoji = (emoji ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(messageId) || string.IsNullOrWhiteSpace(cleanEmoji)) return;
+
+        var actor = GetEffectiveUserName();
+        Dictionary<string, List<string>>? updatedReactions = null;
+
+        lock (HistoryLock)
+        {
+            if (ChannelHistories.TryGetValue(cleanRoom, out var list))
+            {
+                var target = list.FirstOrDefault(m => string.Equals(m.id, messageId, StringComparison.Ordinal));
+                if (target is not null)
+                {
+                    target.reactions ??= new Dictionary<string, List<string>>();
+                    if (!target.reactions.TryGetValue(cleanEmoji, out var users))
+                    {
+                        users = new List<string>();
+                        target.reactions[cleanEmoji] = users;
+                    }
+
+                    var existingIndex = users.FindIndex(u => string.Equals(u, actor, StringComparison.OrdinalIgnoreCase));
+                    if (existingIndex >= 0)
+                    {
+                        users.RemoveAt(existingIndex);
+                        if (users.Count == 0)
+                        {
+                            target.reactions.Remove(cleanEmoji);
+                        }
+                    }
+                    else
+                    {
+                        users.Add(actor);
+                    }
+
+                    updatedReactions = target.reactions.ToDictionary(k => k.Key, v => v.Value.ToList());
+                    SaveHistoryToDiskLocked();
+                }
+            }
+        }
+
+        if (updatedReactions is not null)
+        {
+            await Clients.All.SendAsync("ReactionUpdated", new
+            {
+                roomId = cleanRoom,
+                messageId,
+                reactions = updatedReactions
+            });
+        }
+    }
+
+    public async Task SendTyping(string roomId)
+    {
+        var cleanRoom = string.IsNullOrWhiteSpace(roomId) ? "genel" : roomId.Trim();
+        var username = GetEffectiveUserName();
+        await Clients.Others.SendAsync("UserTyping", new { roomId = cleanRoom, username });
+    }
+
+    public async Task NotifyScreenShareState(string roomId, bool isSharing)
+    {
+        var username = GetEffectiveUserName();
+        await Clients.All.SendAsync("PeerScreenShareChanged", new { username, isSharing });
     }
 
     public async Task RegisterAccount(string username, string email, string password, string securityQuestion, string securityAnswer, string inviteCode)
@@ -1095,6 +1359,7 @@ public sealed class ChatHub : Hub
         ConnectedUsers[Context.ConnectionId] = created.username;
         await Clients.Caller.SendAsync("AuthResult", BuildAuthPayload(true, "Üyelik oluşturuldu.", created, ip));
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task LoginAccount(string username, string password)
@@ -1148,6 +1413,7 @@ public sealed class ChatHub : Hub
             await SendAdminInvitesAsync();
         }
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task UpdateOwnProfile(string email, string bio, string avatarUrl, string securityQuestion, string securityAnswer)
@@ -1188,6 +1454,7 @@ public sealed class ChatHub : Hub
 
         await Clients.Caller.SendAsync("ProfileUpdated", true, "Profil bilgileri güncellendi.", BuildAuthPayload(true, "Profil güncellendi.", acc, ip));
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task GetSecurityQuestionForReset(string username)
@@ -1308,6 +1575,7 @@ public sealed class ChatHub : Hub
 
         await SendAdminRolesAsync();
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
 
         List<UserAccountRecord> affected;
         lock (AccountsLock)
@@ -1350,6 +1618,7 @@ public sealed class ChatHub : Hub
         await SendAdminRolesAsync();
         await SendAdminUsersAsync();
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task AdminSyncGitHubUsers(string gistId, string fileName, string payloadJson)
@@ -1411,6 +1680,7 @@ public sealed class ChatHub : Hub
 
         await SendAdminUsersAsync();
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task AdminCreateGameChannels(string gameName)
@@ -1629,6 +1899,7 @@ public sealed class ChatHub : Hub
         }
 
         await SendAdminUsersAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task AdminDeleteUser(string targetUsername)
@@ -1671,6 +1942,7 @@ public sealed class ChatHub : Hub
 
         await SendAdminUsersAsync();
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task AdminUpdateUser(string targetUsername, string email, string securityQuestion, string newSecurityAnswer, string newPassword, string roleName, bool isAdmin, bool isBanned, string banReason, bool muteChat, bool muteVoice, string restrictionNote, bool banIpAlso)
@@ -1722,6 +1994,7 @@ public sealed class ChatHub : Hub
 
         await SendAdminUsersAsync();
         await BroadcastPresenceAsync();
+        await BroadcastMemberDirectoryAsync();
     }
 
     public async Task AdminUnbanIp(string ipAddress)
