@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using WebPush;
@@ -181,7 +182,6 @@ public sealed class WebPushService
             }
             catch
             {
-                // Tek bir cihazdaki hata diğer bildirimleri durdurmasın
             }
         }
     }
@@ -225,7 +225,7 @@ public static class UserGistBackup
             {
                 var content = contentProp.GetString();
                 var trimmed = (content ?? "").TrimStart();
-                if (!string.IsNullOrWhiteSpace(content) && trimmed.StartsWith("["))
+                if (!string.IsNullOrWhiteSpace(content) && (trimmed.StartsWith("[") || trimmed.StartsWith("{")))
                 {
                     var targetPath = Path.Combine(AppContext.BaseDirectory, UsersFileName);
                     await File.WriteAllTextAsync(targetPath, content, Encoding.UTF8);
@@ -301,6 +301,7 @@ public sealed class RoleDefinitionRecord
     public string badge { get; set; } = "";
     public bool writeAllChannels { get; set; }
     public List<string> allowedWriteChannels { get; set; } = new();
+    public List<string> allowedViewChannels { get; set; } = new();
     public bool canVoice { get; set; }
     public bool isDefaultMemberRole { get; set; }
 }
@@ -311,8 +312,12 @@ public sealed class UserAccountRecord
     public string email { get; set; } = "";
     public string passwordHash { get; set; } = "";
     public string passwordSalt { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? password { get; set; }
     public string securityQuestion { get; set; } = "";
     public string securityAnswerHash { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? securityAnswer { get; set; }
     public string inviteCodeUsed { get; set; } = "";
     public string roleName { get; set; } = "Uye";
     public string bio { get; set; } = "";
@@ -397,7 +402,6 @@ public sealed class ChatHub : Hub
                 timeText = ""
             }
         };
-        ChannelHistories["sohbet-odası"] = new List<ChatMessageItem>();
 
         LoadRolesFromDisk();
         LoadChannelsFromDisk();
@@ -485,14 +489,13 @@ public sealed class ChatHub : Hub
     }
 
     private static bool IsProtectedChannel(string channelName) =>
-        string.Equals(channelName, "genel", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(channelName, "sohbet-odası", StringComparison.OrdinalIgnoreCase);
+        string.Equals(channelName, "genel", StringComparison.OrdinalIgnoreCase);
 
     private static string[] GetOrderedChannelNames()
     {
         lock (HistoryLock)
         {
-            var order = new List<string> { "genel", "sohbet-odası" };
+            var order = new List<string> { "genel" };
             foreach (var key in ChannelHistories.Keys)
             {
                 if (!order.Contains(key, StringComparer.OrdinalIgnoreCase))
@@ -521,6 +524,7 @@ public sealed class ChatHub : Hub
                             if (!string.IsNullOrWhiteSpace(r.name))
                             {
                                 r.allowedWriteChannels ??= new List<string>();
+                                r.allowedViewChannels ??= new List<string>();
                                 if (string.IsNullOrWhiteSpace(r.color)) r.color = "#7cc0ff";
                                 r.badge ??= "";
                                 RoleDefinitions[r.name.Trim()] = r;
@@ -538,6 +542,7 @@ public sealed class ChatHub : Hub
                 badge = "👑",
                 writeAllChannels = true,
                 allowedWriteChannels = new List<string>(),
+                allowedViewChannels = new List<string>(),
                 canVoice = true,
                 isDefaultMemberRole = false
             });
@@ -548,7 +553,8 @@ public sealed class ChatHub : Hub
                 color = "#7cc0ff",
                 badge = "",
                 writeAllChannels = false,
-                allowedWriteChannels = new List<string> { "genel", "sohbet-odası" },
+                allowedWriteChannels = new List<string> { "genel" },
+                allowedViewChannels = new List<string> { "genel" },
                 canVoice = false,
                 isDefaultMemberRole = true
             });
@@ -642,32 +648,80 @@ public sealed class ChatHub : Hub
         catch { }
     }
 
+    private static void NormalizeAndMigrateAccount(UserAccountRecord acc)
+    {
+        if (string.IsNullOrWhiteSpace(acc.roleName))
+        {
+            acc.roleName = acc.isAdmin ? "Admin" : "Uye";
+        }
+        if (string.Equals(acc.roleName, "Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            acc.isAdmin = true;
+        }
+        acc.bio ??= "";
+        acc.avatarUrl ??= "";
+
+        if (string.IsNullOrWhiteSpace(acc.passwordHash) && !string.IsNullOrWhiteSpace(acc.password))
+        {
+            var salt = GenerateSalt();
+            acc.passwordSalt = salt;
+            acc.passwordHash = HashWithSalt(acc.password, salt);
+            if (!string.IsNullOrWhiteSpace(acc.securityAnswer))
+            {
+                acc.securityAnswerHash = HashWithSalt(NormalizeAnswer(acc.securityAnswer), salt);
+            }
+            acc.password = null;
+            acc.securityAnswer = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(acc.securityAnswer) && !string.IsNullOrWhiteSpace(acc.passwordSalt))
+        {
+            acc.securityAnswerHash = HashWithSalt(NormalizeAnswer(acc.securityAnswer), acc.passwordSalt);
+            acc.securityAnswer = null;
+        }
+    }
+
+    private static List<UserAccountRecord> ParseUsersJsonFlexible(string rawJson)
+    {
+        var trimmed = (rawJson ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(trimmed)) return new List<UserAccountRecord>();
+
+        if (trimmed.StartsWith("["))
+        {
+            return JsonSerializer.Deserialize<List<UserAccountRecord>>(trimmed) ?? new List<UserAccountRecord>();
+        }
+
+        using var doc = JsonDocument.Parse(trimmed);
+        if (doc.RootElement.TryGetProperty("users", out var usersProp) && usersProp.ValueKind == JsonValueKind.Array)
+        {
+            return JsonSerializer.Deserialize<List<UserAccountRecord>>(usersProp.GetRawText()) ?? new List<UserAccountRecord>();
+        }
+
+        return new List<UserAccountRecord>();
+    }
+
     private static void LoadAccountsFromDisk()
     {
         lock (AccountsLock)
         {
+            bool changed = false;
             try
             {
                 if (File.Exists(UsersFilePath))
                 {
-                    var list = JsonSerializer.Deserialize<List<UserAccountRecord>>(File.ReadAllText(UsersFilePath));
-                    if (list is not null)
+                    var list = ParseUsersJsonFlexible(File.ReadAllText(UsersFilePath));
+                    foreach (var acc in list)
                     {
-                        foreach (var acc in list)
+                        if (!string.IsNullOrWhiteSpace(acc.username))
                         {
-                            if (!string.IsNullOrWhiteSpace(acc.username))
+                            if (!string.IsNullOrWhiteSpace(acc.password) || !string.IsNullOrWhiteSpace(acc.securityAnswer))
                             {
-                                if (string.IsNullOrWhiteSpace(acc.roleName))
-                                {
-                                    acc.roleName = acc.isAdmin ? "Admin" : "Uye";
-                                }
-                                acc.bio ??= "";
-                                acc.avatarUrl ??= "";
-                                UserAccounts[acc.username.Trim()] = acc;
-                                if (acc.isBanned && !string.IsNullOrWhiteSpace(acc.lastIp) && acc.lastIp != "local")
-                                {
-                                    BannedIps[acc.lastIp] = string.IsNullOrWhiteSpace(acc.banReason) ? "Yasaklandı" : acc.banReason;
-                                }
+                                changed = true;
+                            }
+                            NormalizeAndMigrateAccount(acc);
+                            UserAccounts[acc.username.Trim()] = acc;
+                            if (acc.isBanned && !string.IsNullOrWhiteSpace(acc.lastIp) && acc.lastIp != "local")
+                            {
+                                BannedIps[acc.lastIp] = string.IsNullOrWhiteSpace(acc.banReason) ? "Yasaklandı" : acc.banReason;
                             }
                         }
                     }
@@ -695,6 +749,11 @@ public sealed class ChatHub : Hub
                     createdAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
                     lastLoginAt = "-"
                 };
+                changed = true;
+            }
+
+            if (changed)
+            {
                 SaveAccountsToDiskLocked();
             }
         }
@@ -817,6 +876,7 @@ public sealed class ChatHub : Hub
                     badge = r.badge ?? "",
                     writeAllChannels = r.writeAllChannels || acc.isAdmin,
                     allowedWriteChannels = r.allowedWriteChannels.ToList(),
+                    allowedViewChannels = r.allowedViewChannels.ToList(),
                     canVoice = r.canVoice || acc.isAdmin,
                     isDefaultMemberRole = r.isDefaultMemberRole
                 };
@@ -829,7 +889,8 @@ public sealed class ChatHub : Hub
             color = acc.isAdmin ? "#ffd43b" : "#7cc0ff",
             badge = acc.isAdmin ? "👑" : "",
             writeAllChannels = acc.isAdmin,
-            allowedWriteChannels = new List<string> { "genel", "sohbet-odası" },
+            allowedWriteChannels = new List<string> { "genel" },
+            allowedViewChannels = new List<string> { "genel" },
             canVoice = acc.isAdmin
         };
     }
@@ -852,6 +913,7 @@ public sealed class ChatHub : Hub
             roleBadge = role.badge,
             writeAllChannels = role.writeAllChannels || acc.isAdmin,
             allowedWriteChannels = role.allowedWriteChannels.ToArray(),
+            allowedViewChannels = role.allowedViewChannels.Count > 0 ? role.allowedViewChannels.ToArray() : null,
             canVoice = role.canVoice || acc.isAdmin,
             isAdmin = acc.isAdmin,
             muteChat = acc.muteChat,
@@ -881,6 +943,7 @@ public sealed class ChatHub : Hub
             roleBadge = role.badge,
             writeAllChannels = role.writeAllChannels || acc.isAdmin,
             allowedWriteChannels = role.allowedWriteChannels.ToArray(),
+            allowedViewChannels = role.allowedViewChannels.Count > 0 ? role.allowedViewChannels.ToArray() : null,
             canVoice = role.canVoice || acc.isAdmin,
             isAdmin = acc.isAdmin,
             muteChat = acc.muteChat,
@@ -1181,7 +1244,10 @@ public sealed class ChatHub : Hub
         await Clients.Caller.SendAsync("AdminReceiveRoles", list);
     }
 
-    public async Task AdminSaveRole(string roleName, string roleColor, string roleBadge, bool writeAllChannels, string[] allowedWriteChannels, bool canVoice, bool setAsDefaultMember)
+    public Task AdminSaveRole(string roleName, string roleColor, string roleBadge, bool writeAllChannels, string[] allowedWriteChannels, bool canVoice, bool setAsDefaultMember)
+        => AdminSaveRoleWithView(roleName, roleColor, roleBadge, writeAllChannels, allowedWriteChannels, canVoice, setAsDefaultMember, null);
+
+    public async Task AdminSaveRoleWithView(string roleName, string roleColor, string roleBadge, bool writeAllChannels, string[] allowedWriteChannels, bool canVoice, bool setAsDefaultMember, string[]? allowedViewChannels)
     {
         if (!IsCallerAdmin()) return;
         var cleanName = (roleName ?? "").Trim();
@@ -1189,7 +1255,13 @@ public sealed class ChatHub : Hub
         var cleanColor = string.IsNullOrWhiteSpace(roleColor) ? "#7cc0ff" : roleColor.Trim();
         var cleanBadge = (roleBadge ?? "").Trim();
 
-        var allowed = (allowedWriteChannels ?? Array.Empty<string>())
+        var allowedWrite = (allowedWriteChannels ?? Array.Empty<string>())
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var allowedView = (allowedViewChannels ?? Array.Empty<string>())
             .Where(c => !string.IsNullOrWhiteSpace(c))
             .Select(c => c.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -1207,7 +1279,8 @@ public sealed class ChatHub : Hub
                 existing.color = cleanColor;
                 existing.badge = cleanBadge;
                 existing.writeAllChannels = writeAllChannels;
-                existing.allowedWriteChannels = allowed;
+                existing.allowedWriteChannels = allowedWrite;
+                if (allowedViewChannels is not null) existing.allowedViewChannels = allowedView;
                 existing.canVoice = canVoice;
                 if (setAsDefaultMember) existing.isDefaultMemberRole = true;
             }
@@ -1219,7 +1292,8 @@ public sealed class ChatHub : Hub
                     color = cleanColor,
                     badge = cleanBadge,
                     writeAllChannels = writeAllChannels,
-                    allowedWriteChannels = allowed,
+                    allowedWriteChannels = allowedWrite,
+                    allowedViewChannels = allowedView,
                     canVoice = canVoice,
                     isDefaultMemberRole = setAsDefaultMember
                 };
@@ -1274,6 +1348,67 @@ public sealed class ChatHub : Hub
         }
 
         await SendAdminRolesAsync();
+        await SendAdminUsersAsync();
+        await BroadcastPresenceAsync();
+    }
+
+    public async Task AdminSyncGitHubUsers(string gistId, string fileName, string payloadJson)
+    {
+        if (!IsCallerAdmin()) return;
+        lock (AccountsLock)
+        {
+            SaveAccountsToDiskLocked();
+        }
+        await UserGistBackup.BackupUsersToGistAsync();
+    }
+
+    public async Task AdminRestoreGitHubUsers(List<UserAccountRecord> users)
+    {
+        if (!IsCallerAdmin() || users is null) return;
+
+        lock (AccountsLock)
+        {
+            foreach (var incoming in users)
+            {
+                if (incoming is null || string.IsNullOrWhiteSpace(incoming.username)) continue;
+                var uname = incoming.username.Trim();
+                NormalizeAndMigrateAccount(incoming);
+
+                if (UserAccounts.TryGetValue(uname, out var existing))
+                {
+                    if (!string.IsNullOrWhiteSpace(incoming.email)) existing.email = incoming.email;
+                    if (!string.IsNullOrWhiteSpace(incoming.passwordHash)) existing.passwordHash = incoming.passwordHash;
+                    if (!string.IsNullOrWhiteSpace(incoming.passwordSalt)) existing.passwordSalt = incoming.passwordSalt;
+                    if (!string.IsNullOrWhiteSpace(incoming.securityQuestion)) existing.securityQuestion = incoming.securityQuestion;
+                    if (!string.IsNullOrWhiteSpace(incoming.securityAnswerHash)) existing.securityAnswerHash = incoming.securityAnswerHash;
+                    if (!string.IsNullOrWhiteSpace(incoming.roleName)) existing.roleName = incoming.roleName;
+                    existing.isAdmin = incoming.isAdmin;
+                    existing.isBanned = incoming.isBanned;
+                    existing.banReason = incoming.banReason ?? "";
+                    existing.muteChat = incoming.muteChat;
+                    existing.muteVoice = incoming.muteVoice;
+                    existing.restrictionNote = incoming.restrictionNote ?? "";
+                    existing.bio = incoming.bio ?? existing.bio;
+                    existing.avatarUrl = incoming.avatarUrl ?? existing.avatarUrl;
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(incoming.passwordHash))
+                    {
+                        var salt = GenerateSalt();
+                        incoming.passwordSalt = salt;
+                        incoming.passwordHash = HashWithSalt("123456", salt);
+                        incoming.securityAnswerHash = HashWithSalt(NormalizeAnswer("zenoris"), salt);
+                    }
+                    incoming.createdAt = string.IsNullOrWhiteSpace(incoming.createdAt)
+                        ? DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm")
+                        : incoming.createdAt;
+                    UserAccounts[uname] = incoming;
+                }
+            }
+            SaveAccountsToDiskLocked();
+        }
+
         await SendAdminUsersAsync();
         await BroadcastPresenceAsync();
     }
